@@ -1,0 +1,1311 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>CYBER-HYDRO // 2077 3D 夜城雙人喝水競速</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Noto+Sans+TC:wght@400;700;900&display=swap');
+
+  :root {
+    --cp-yellow: #FCEE09;
+    --cp-cyan: #00F0FF;
+    --cp-red: #FF003C;
+    --cp-purple: #B829FF;
+    --cp-dark: #05020d;
+    --cp-panel: rgba(12, 6, 28, 0.85);
+  }
+
+  * {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+    user-select: none;
+  }
+
+  body {
+    background-color: var(--cp-dark);
+    color: #fff;
+    font-family: 'Orbitron', 'Noto Sans TC', sans-serif;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* Scanline & Vignette */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    background:
+      radial-gradient(circle at center, transparent 55%, rgba(0,0,0,0.65) 100%),
+      repeating-linear-gradient(0deg, rgba(0,0,0,0.16) 0px, rgba(0,0,0,0.16) 1px, transparent 1px, transparent 3px);
+    pointer-events: none;
+    z-index: 999;
+  }
+
+  /* Top Bar */
+  header {
+    position: relative;
+    z-index: 20;
+    padding: 12px 24px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: linear-gradient(180deg, rgba(10,5,24,0.95) 0%, rgba(10,5,24,0.6) 100%);
+    border-bottom: 2px solid var(--cp-yellow);
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .brand-tag {
+    font-size: 10px;
+    letter-spacing: 3px;
+    color: var(--cp-cyan);
+    display: block;
+  }
+
+  .brand-title {
+    font-size: 22px;
+    font-weight: 900;
+    color: var(--cp-yellow);
+    text-shadow: 2px 2px 0 var(--cp-red), -1px -1px 0 var(--cp-cyan);
+    letter-spacing: 2px;
+  }
+
+  .controls {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .cp-btn {
+    background: var(--cp-yellow);
+    color: #000;
+    border: none;
+    padding: 9px 18px;
+    font-family: 'Orbitron', 'Noto Sans TC', sans-serif;
+    font-weight: 900;
+    font-size: 12px;
+    letter-spacing: 1px;
+    cursor: pointer;
+    clip-path: polygon(0 0, calc(100% - 10px) 0, 100% 10px, 100% 100%, 10px 100%, 0 calc(100% - 10px));
+    transition: transform 0.1s, filter 0.15s;
+  }
+
+  .cp-btn:hover { filter: brightness(1.15); transform: translateY(-1px); }
+  .cp-btn:active { transform: translateY(1px); }
+  .cp-btn.cyan { background: var(--cp-cyan); }
+  .cp-btn.red { background: var(--cp-red); color: #fff; }
+  .cp-btn.purple { background: var(--cp-purple); color: #fff; }
+
+  .status-pill {
+    padding: 6px 12px;
+    font-size: 11px;
+    border: 1px solid var(--cp-red);
+    color: var(--cp-red);
+    background: rgba(255, 0, 60, 0.12);
+    letter-spacing: 1px;
+  }
+
+  .status-pill.connected {
+    border-color: var(--cp-cyan);
+    color: var(--cp-cyan);
+    background: rgba(0, 240, 255, 0.15);
+  }
+
+  /* Main Stage */
+  .stage {
+    position: relative;
+    flex: 1;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
+  canvas#gameCanvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  /* Floating HUD */
+  .hud-layer {
+    position: relative;
+    z-index: 10;
+    padding: 16px 24px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    height: 100%;
+    pointer-events: none;
+  }
+
+  .top-hud {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+
+  .p-card {
+    background: var(--cp-panel);
+    backdrop-filter: blur(6px);
+    padding: 12px 18px;
+    border-left: 5px solid var(--cp-red);
+    clip-path: polygon(0 0, 100% 0, calc(100% - 18px) 100%, 0 100%);
+    box-shadow: 0 0 20px rgba(255, 0, 60, 0.25);
+    transition: transform 0.15s;
+  }
+
+  .p-card.p2 {
+    border-left: none;
+    border-right: 5px solid var(--cp-cyan);
+    clip-path: polygon(18px 0, 100% 0, 100% 100%, 0 100%);
+    text-align: right;
+    box-shadow: 0 0 20px rgba(0, 240, 255, 0.25);
+  }
+
+  .p-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+
+  .p-card.p2 .p-header { flex-direction: row-reverse; }
+
+  .p-title {
+    font-size: 17px;
+    font-weight: 900;
+    color: var(--cp-red);
+    text-shadow: 0 0 8px rgba(255, 0, 60, 0.7);
+  }
+
+  .p-card.p2 .p-title {
+    color: var(--cp-cyan);
+    text-shadow: 0 0 8px rgba(0, 240, 255, 0.7);
+  }
+
+  .p-speed {
+    font-size: 24px;
+    font-weight: 900;
+    color: var(--cp-yellow);
+  }
+
+  .p-speed small { font-size: 11px; color: #aaa; }
+
+  /* 5-segment progress cells */
+  .cell-bar {
+    display: flex;
+    gap: 6px;
+    margin: 8px 0;
+  }
+
+  .p-card.p2 .cell-bar { flex-direction: row-reverse; }
+
+  .cell {
+    flex: 1;
+    height: 12px;
+    background: rgba(255, 255, 255, 0.1);
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    transform: skewX(-20deg);
+    transition: all 0.25s;
+  }
+
+  .cell.active-p1 {
+    background: var(--cp-red);
+    border-color: #fff;
+    box-shadow: 0 0 12px var(--cp-red);
+  }
+
+  .cell.active-p2 {
+    background: var(--cp-cyan);
+    border-color: #fff;
+    box-shadow: 0 0 12px var(--cp-cyan);
+  }
+
+  /* 2-second Charge Gauge */
+  .charge-wrap {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-top: 6px;
+  }
+
+  .p-card.p2 .charge-wrap { flex-direction: row-reverse; }
+
+  .charge-track {
+    flex: 1;
+    height: 8px;
+    background: rgba(255, 255, 255, 0.12);
+    overflow: hidden;
+    position: relative;
+  }
+
+  .charge-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, #ff8800, var(--cp-yellow));
+    transition: width 0.05s linear;
+  }
+
+  .charge-fill.full {
+    background: #00ff88;
+    box-shadow: 0 0 12px #00ff88;
+  }
+
+  .charge-label {
+    font-size: 11px;
+    font-weight: 700;
+    color: #bbb;
+    min-width: 135px;
+  }
+
+  .charge-label.ready {
+    color: var(--cp-yellow);
+    animation: blink 0.4s infinite alternate;
+  }
+
+  /* Center Timer & Combo */
+  .center-hud {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  .timer-box {
+    background: var(--cp-panel);
+    border: 2px solid var(--cp-yellow);
+    padding: 8px 30px;
+    text-align: center;
+    clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 50%, calc(100% - 14px) 100%, 14px 100%, 0 50%);
+    box-shadow: 0 0 25px rgba(252, 238, 9, 0.25);
+  }
+
+  .timer-tag { font-size: 10px; letter-spacing: 2px; color: var(--cp-yellow); }
+  .timer-num { font-size: 44px; font-weight: 900; line-height: 1.05; }
+  .timer-num.danger { color: var(--cp-red); text-shadow: 0 0 18px var(--cp-red); animation: blink 0.3s infinite alternate; }
+
+  .event-ticker {
+    margin-top: 8px;
+    padding: 4px 14px;
+    background: rgba(252, 238, 9, 0.15);
+    border: 1px solid var(--cp-yellow);
+    color: var(--cp-yellow);
+    font-size: 11px;
+    letter-spacing: 1px;
+    text-align: center;
+  }
+
+  /* Bottom Bar */
+  .bottom-hud {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    background: rgba(7, 3, 18, 0.82);
+    border-top: 1px solid rgba(0, 240, 255, 0.3);
+    padding: 8px 16px;
+    font-size: 12px;
+    color: #ccc;
+    pointer-events: auto;
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .kbd {
+    display: inline-block;
+    padding: 1px 6px;
+    border: 1px solid var(--cp-yellow);
+    color: var(--cp-yellow);
+    font-weight: 700;
+    margin: 0 2px;
+  }
+
+  /* Modal Overlay */
+  .modal-overlay {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: rgba(5, 2, 13, 0.8);
+    backdrop-filter: blur(5px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    transition: opacity 0.25s;
+  }
+
+  .modal-overlay.hidden { opacity: 0; pointer-events: none; }
+
+  .modal-tag { color: var(--cp-cyan); letter-spacing: 4px; font-size: 13px; margin-bottom: 8px; }
+  .modal-title {
+    font-size: 52px;
+    font-weight: 900;
+    color: var(--cp-yellow);
+    text-shadow: 4px 4px 0 var(--cp-red), -2px -2px 0 var(--cp-cyan);
+    margin-bottom: 14px;
+  }
+  .modal-text { max-width: 620px; line-height: 1.7; color: #e0e0e0; font-size: 15px; margin-bottom: 24px; }
+
+  @keyframes blink {
+    from { opacity: 1; transform: scale(1); }
+    to { opacity: 0.65; transform: scale(1.03); }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <span class="brand-tag">NIGHT CITY // 3D HYPER-HYDRATION GRAND PRIX 2077</span>
+    <span class="brand-title">CYBER-HYDRO 3D OVERDRIVE</span>
+  </div>
+  <div class="controls">
+    <span id="serialStatus" class="status-pill">OFFLINE // 單機模擬模式</span>
+    <button id="btnConnect" class="cp-btn cyan">連接 EGO1 (UART)</button>
+    <button id="btnStart" class="cp-btn">開始比賽 [SPACE]</button>
+    <button id="btnReset" class="cp-btn red">重置 [R]</button>
+    <button id="btnAudio" class="cp-btn purple">音效：開</button>
+  </div>
+</header>
+
+<div class="stage">
+  <canvas id="gameCanvas"></canvas>
+
+  <div class="hud-layer">
+    <div class="top-hud">
+      <!-- Player 1 HUD -->
+      <div class="p-card p1" id="cardP1">
+        <div class="p-header">
+          <div class="p-title">P1 // 紅隼超跑 QUADRA-R</div>
+          <div class="p-speed"><span id="p1Speed">0</span> <small>KM/H</small></div>
+        </div>
+        <div class="cell-bar" id="p1Cells">
+          <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        </div>
+        <div class="charge-wrap">
+          <div class="charge-track"><div class="charge-fill" id="p1ChargeBar"></div></div>
+          <div class="charge-label" id="p1ChargeText">底座待機 (0)</div>
+        </div>
+      </div>
+
+      <!-- Center Timer -->
+      <div class="center-hud">
+        <div class="timer-box">
+          <div class="timer-tag">TIME LEFT</div>
+          <div class="timer-num" id="timerNum">30</div>
+        </div>
+        <div class="event-ticker" id="eventTicker">SYSTEM READY // 雙壺放上底座即可開賽</div>
+      </div>
+
+      <!-- Player 2 HUD -->
+      <div class="p-card p2" id="cardP2">
+        <div class="p-header">
+          <div class="p-title">P2 // 藍鯨戰車 MIZUTANI-X</div>
+          <div class="p-speed"><span id="p2Speed">0</span> <small>KM/H</small></div>
+        </div>
+        <div class="cell-bar" id="p2Cells">
+          <div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div><div class="cell"></div>
+        </div>
+        <div class="charge-wrap">
+          <div class="charge-track"><div class="charge-fill" id="p2ChargeBar"></div></div>
+          <div class="charge-label" id="p2ChargeText">底座待機 (0)</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="bottom-hud">
+      <div>
+        鍵盤模擬測試：按住 <span class="kbd">A</span> (P1 拿起喝水滿 2 秒放開衝刺) ｜ 按住 <span class="kbd">L</span> (P2 拿起喝水滿 2 秒放開衝刺)
+      </div>
+      <div id="uartDebug" style="font-family:monospace; color:#00F0FF;">UART: STANDBY</div>
+    </div>
+  </div>
+
+  <!-- Start / Finish Overlay -->
+  <div class="modal-overlay" id="modalOverlay">
+    <div class="modal-tag" id="modalTag">NIGHT CITY CYBER-CIRCUIT // 3D PERSPECTIVE</div>
+    <div class="modal-title" id="modalTitle">準備衝線 // READY</div>
+    <div class="modal-text" id="modalText">
+      請將雙人水壺放上 5528 光敏底座（遮光 = 0），先連接 EGO1 UART，再按下「開始比賽」！<br>
+      拿起水壺喝水 <b>滿 2.0 秒</b> 充能完畢後放回底座，即可觸發<b>氮氣超頻噴射（Nitro Boost）</b>，率先完成 5 次補水衝過終點線獲勝！
+    </div>
+    <button id="modalBtn" class="cp-btn" style="font-size:16px; padding:14px 32px;">啟動引擎 // IGNITION</button>
+  </div>
+</div>
+
+<script>
+(() => {
+  const canvas = document.getElementById('gameCanvas');
+  const ctx = canvas.getContext('2d');
+
+  // === 響應式畫布尺寸 ===
+  function resizeCanvas() {
+    canvas.width = canvas.parentElement.clientWidth;
+    canvas.height = canvas.parentElement.clientHeight;
+  }
+  window.addEventListener('resize', resizeCanvas);
+  resizeCanvas();
+
+  // === 遊戲狀態 ===
+  const state = {
+    mode: 'SIM',       // 'SIM' | 'UART'
+    gameState: 0,      // 0: IDLE, 1: PLAY, 2: OVER
+    timeLeft: 30,
+    p1Score: 0,
+    p2Score: 0,
+    winner: 0,
+    p1Lifted: false,
+    p2Lifted: false,
+    p1Ready: false,
+    p2Ready: false,
+    p1LiftStart: 0,
+    p2LiftStart: 0,
+    // 3D 賽道進度與動態物理參數 (0.0 ~ 5.0 格)
+    p1Dist: 0,
+    p2Dist: 0,
+    p1BoostTimer: 0,   // 氮氣噴射剩餘時間
+    p2BoostTimer: 0,
+    p1Tilt: 0,         // 車身俯仰/側傾動畫
+    p2Tilt: 0,
+    roadScroll: 0,
+    shake: 0,
+    particles: [],
+    speedLines: [],
+    popups: []
+  };
+
+  // 初始化高速速度線
+  for (let i = 0; i < 45; i++) {
+    state.speedLines.push({
+      x: Math.random(),
+      y: Math.random(),
+      len: 0.05 + Math.random() * 0.12,
+      speed: 0.015 + Math.random() * 0.03
+    });
+  }
+
+  // === 賽博龐克音效引擎 ===
+  let audioEnabled = true;
+  let audioCtx = null;
+  document.getElementById('btnAudio').addEventListener('click', (e) => {
+    audioEnabled = !audioEnabled;
+    e.target.textContent = audioEnabled ? '音效：開' : '音效：關';
+  });
+
+  function playSound(freq, type = 'sawtooth', dur = 0.2, vol = 0.08, slideTo = null) {
+    if (!audioEnabled) return;
+    try {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+      if (slideTo) {
+        osc.frequency.exponentialRampToValueAtTime(slideTo, audioCtx.currentTime + dur);
+      }
+      gain.gain.setValueAtTime(vol, audioCtx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + dur);
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+      osc.start();
+      osc.stop(audioCtx.currentTime + dur);
+    } catch (e) {}
+  }
+
+  function sfxNitro(player) {
+    playSound(player === 1 ? 140 : 180, 'sawtooth', 0.45, 0.14, player === 1 ? 680 : 820);
+    setTimeout(() => playSound(920, 'square', 0.18, 0.07, 420), 90);
+  }
+
+  function sfxChargeFull() {
+    playSound(660, 'sine', 0.12, 0.08, 1320);
+  }
+
+  function sfxFakeWarning() {
+    playSound(160, 'square', 0.18, 0.08, 90);
+  }
+
+  function sfxWin() {
+    [440, 554, 659, 880, 1108].forEach((f, idx) => {
+      setTimeout(() => playSound(f, 'sawtooth', 0.28, 0.1), idx * 100);
+    });
+  }
+
+  // === 特效產生器 ===
+  function triggerBoostEffect(player, scoreNow) {
+    state.shake = 14;
+    sfxNitro(player);
+    const isP1 = player === 1;
+    if (isP1) state.p1BoostTimer = 1.1;
+    else state.p2BoostTimer = 1.1;
+
+    const ticker = document.getElementById('eventTicker');
+    ticker.textContent = isP1
+      ? `⚡ PLAYER 01 觸發氮氣超頻！推進至 ${scoreNow}/5 格`
+      : `⚡ PLAYER 02 觸發氮氣超頻！推進至 ${scoreNow}/5 格`;
+
+    state.popups.push({
+      text: `NITRO BOOST! ${scoreNow}/5`,
+      x: isP1 ? canvas.width * 0.34 : canvas.width * 0.66,
+      y: canvas.height * 0.52,
+      color: isP1 ? '#FF003C' : '#00F0FF',
+      life: 1.0
+    });
+  }
+
+  // === UI 更新 ===
+  let prevP1 = 0, prevP2 = 0, prevR1 = false, prevR2 = false, prevGS = 0;
+
+  function updateHUD(now) {
+    // 模擬模式下計算 2 秒充能條
+    let p1Pct = 0, p2Pct = 0;
+    if (state.mode === 'SIM') {
+      if (state.p1Lifted && state.gameState === 1) {
+        p1Pct = Math.min(100, ((now - state.p1LiftStart) / 2000) * 100);
+        state.p1Ready = p1Pct >= 100;
+      } else {
+        state.p1Ready = false;
+      }
+      if (state.p2Lifted && state.gameState === 1) {
+        p2Pct = Math.min(100, ((now - state.p2LiftStart) / 2000) * 100);
+        state.p2Ready = p2Pct >= 100;
+      } else {
+        state.p2Ready = false;
+      }
+    } else {
+      // UART 模式根據 R1/R2 與 L1/L2 顯示
+      p1Pct = state.p1Ready ? 100 : (state.p1Lifted ? 55 : 0);
+      p2Pct = state.p2Ready ? 100 : (state.p2Lifted ? 55 : 0);
+    }
+
+    if (state.p1Ready && !prevR1) sfxChargeFull();
+    if (state.p2Ready && !prevR2) sfxChargeFull();
+
+    if (state.p1Score > prevP1) triggerBoostEffect(1, state.p1Score);
+    if (state.p2Score > prevP2) triggerBoostEffect(2, state.p2Score);
+
+    if (state.gameState === 2 && prevGS !== 2) sfxWin();
+
+    prevP1 = state.p1Score;
+    prevP2 = state.p2Score;
+    prevR1 = state.p1Ready;
+    prevR2 = state.p2Ready;
+    prevGS = state.gameState;
+
+    // 充能條與文字
+    const bar1 = document.getElementById('p1ChargeBar');
+    bar1.style.width = p1Pct + '%';
+    bar1.classList.toggle('full', state.p1Ready);
+    const txt1 = document.getElementById('p1ChargeText');
+    txt1.classList.toggle('ready', state.p1Ready);
+    txt1.textContent = state.p1Ready ? '⚡ 充能完成！放回衝刺' : (state.p1Lifted ? '飲水充能中...' : '底座待機 (0)');
+
+    const bar2 = document.getElementById('p2ChargeBar');
+    bar2.style.width = p2Pct + '%';
+    bar2.classList.toggle('full', state.p2Ready);
+    const txt2 = document.getElementById('p2ChargeText');
+    txt2.classList.toggle('ready', state.p2Ready);
+    txt2.textContent = state.p2Ready ? '⚡ 充能完成！放回衝刺' : (state.p2Lifted ? '飲水充能中...' : '底座待機 (0)');
+
+    // 5 格能量塊
+    document.querySelectorAll('#p1Cells .cell').forEach((el, idx) => {
+      el.classList.toggle('active-p1', idx < state.p1Score);
+    });
+    document.querySelectorAll('#p2Cells .cell').forEach((el, idx) => {
+      el.classList.toggle('active-p2', idx < state.p2Score);
+    });
+
+    // 速度表
+    const s1 = state.gameState === 1 ? Math.round(140 + state.p1Score * 38 + (state.p1BoostTimer > 0 ? 145 : 0) + Math.sin(now * 0.02) * 4) : 0;
+    const s2 = state.gameState === 1 ? Math.round(140 + state.p2Score * 38 + (state.p2BoostTimer > 0 ? 145 : 0) + Math.cos(now * 0.02) * 4) : 0;
+    document.getElementById('p1Speed').textContent = s1;
+    document.getElementById('p2Speed').textContent = s2;
+
+    // 倒數計時
+    const tEl = document.getElementById('timerNum');
+    tEl.textContent = String(state.timeLeft).padStart(2, '0');
+    tEl.classList.toggle('danger', state.gameState === 1 && state.timeLeft <= 5);
+
+    // 彈窗狀態
+    const modal = document.getElementById('modalOverlay');
+    const mTag = document.getElementById('modalTag');
+    const mTitle = document.getElementById('modalTitle');
+    const mText = document.getElementById('modalText');
+    const mBtn = document.getElementById('modalBtn');
+
+    if (state.gameState === 1) {
+      modal.classList.add('hidden');
+    } else if (state.gameState === 0) {
+      modal.classList.remove('hidden');
+      mTag.textContent = 'NIGHT CITY CYBER-CIRCUIT // 3D PERSPECTIVE';
+      mTitle.textContent = '準備衝線 // READY';
+      mTitle.style.color = '#FCEE09';
+      mText.innerHTML = '請將雙人水壺放上 5528 光敏底座（遮光 = 0），先連接 EGO1 UART，再按下「開始比賽」！<br>拿起水壺喝水 <b>滿 2.0 秒</b> 充能完畢後放回底座，即可觸發<b>氮氣超頻噴射（Nitro Boost）</b>，率先完成 5 次補水衝過終點線獲勝！';
+      mBtn.textContent = '啟動引擎 // IGNITION';
+    } else if (state.gameState === 2) {
+      modal.classList.remove('hidden');
+      mTag.textContent = 'RACE FINISHED // NIGHT CITY TELEMETRY';
+      if (state.winner === 1) {
+        mTitle.textContent = 'P1 紅隼超跑 稱霸夜城！';
+        mTitle.style.color = '#FF003C';
+      } else if (state.winner === 2) {
+        mTitle.textContent = 'P2 藍鯨戰車 稱霸夜城！';
+        mTitle.style.color = '#00F0FF';
+      } else {
+        mTitle.textContent = '雙雄平手 // PHOTO FINISH';
+        mTitle.style.color = '#FCEE09';
+      }
+      mText.textContent = `最終補水衝刺次數：PLAYER 01 (${state.p1Score}/5 格)  VS  PLAYER 02 (${state.p2Score}/5 格)`;
+      mBtn.textContent = '再戰一場 // REMATCH';
+    }
+  }
+
+  // === 單機控制與鍵盤事件 ===
+  let simInterval = null;
+
+  async function startMatch() {
+    // ===== EGO1 硬體模式 =====
+    if (state.mode === 'UART') {
+      if (!writer) {
+        document.getElementById('eventTicker').textContent =
+          '錯誤：尚未連接 EGO1，請先按「連接 EGO1」';
+        return;
+      }
+
+      // FPGA 的 GAME_FSM 要求按下開始當下，P1、P2 都必須在底座。
+      // L1/L2 = 1 代表水壺已拿起；0 代表水壺在底座。
+      if (state.p1Lifted || state.p2Lifted) {
+        document.getElementById('eventTicker').textContent =
+          '無法開始：請先讓 P1、P2 兩個光敏電阻都處於遮光／底座狀態';
+        sfxFakeWarning();
+        return;
+      }
+
+      try {
+        await sendUart('S');
+        document.getElementById('eventTicker').textContent =
+          'START 指令已送出 // 等待 FPGA 回傳 READY 狀態...';
+      } catch (error) {
+        console.error('UART START 傳送失敗：', error);
+        document.getElementById('eventTicker').textContent =
+          'UART 傳送失敗，請確認 EGO1 連線與序列埠';
+      }
+      return;
+    }
+
+    // ===== 單機模擬模式 =====
+    if (state.p1Lifted || state.p2Lifted) {
+      document.getElementById('eventTicker').textContent = '⚠ 警告：請先將雙方水壺放回底座再開始！';
+      sfxFakeWarning();
+      return;
+    }
+
+    state.gameState = 1;
+    state.timeLeft = 30;
+    state.p1Score = 0;
+    state.p2Score = 0;
+    state.p1Dist = 0;
+    state.p2Dist = 0;
+    state.winner = 0;
+    document.getElementById('eventTicker').textContent = 'GO! 拿起水壺飲水滿 2 秒放回觸發氮氣加速！';
+    playSound(520, 'square', 0.25, 0.1, 880);
+
+    clearInterval(simInterval);
+    simInterval = setInterval(() => {
+      if (state.gameState !== 1) return;
+      state.timeLeft--;
+      if (state.timeLeft <= 0) {
+        state.timeLeft = 0;
+        endSimMatch();
+      }
+    }, 1000);
+  }
+
+  async function resetMatch() {
+    if (state.mode === 'UART') {
+      try {
+        await sendUart('R');
+        document.getElementById('eventTicker').textContent =
+          'RESET 指令已送出 // 等待 FPGA 回到待機狀態...';
+      } catch (error) {
+        console.error('UART RESET 傳送失敗：', error);
+        document.getElementById('eventTicker').textContent =
+          '重置失敗：請確認 EGO1 UART 連線';
+      }
+      return;
+    }
+    clearInterval(simInterval);
+    state.gameState = 0;
+    state.timeLeft = 30;
+    state.p1Score = 0;
+    state.p2Score = 0;
+    state.p1Dist = 0;
+    state.p2Dist = 0;
+    state.winner = 0;
+    state.p1Ready = false;
+    state.p2Ready = false;
+    document.getElementById('eventTicker').textContent = 'SYSTEM READY // 雙壺放上底座即可開賽';
+  }
+
+  function endSimMatch() {
+    clearInterval(simInterval);
+    state.gameState = 2;
+    if (state.p1Score > state.p2Score) state.winner = 1;
+    else if (state.p2Score > state.p1Score) state.winner = 2;
+    else state.winner = 3;
+  }
+
+  window.addEventListener('keydown', (e) => {
+    if (e.code === 'Space') { e.preventDefault(); startMatch(); }
+    if (e.code === 'KeyR') resetMatch();
+    if (state.mode !== 'SIM') return;
+
+    if (e.code === 'KeyA' && !state.p1Lifted) {
+      state.p1Lifted = true;
+      state.p1LiftStart = performance.now();
+    }
+    if (e.code === 'KeyL' && !state.p2Lifted) {
+      state.p2Lifted = true;
+      state.p2LiftStart = performance.now();
+    }
+  });
+
+  window.addEventListener('keyup', (e) => {
+    if (state.mode !== 'SIM') return;
+
+    if (e.code === 'KeyA' && state.p1Lifted) {
+      const held = performance.now() - state.p1LiftStart;
+      state.p1Lifted = false;
+      state.p1Ready = false;
+      if (state.gameState === 1) {
+        if (held >= 2000 && state.p1Score < 5) {
+          state.p1Score++;
+          if (state.p1Score >= 5) endSimMatch();
+        } else if (held < 2000) {
+          sfxFakeWarning();
+          document.getElementById('eventTicker').textContent = '⛔ P1 離座未滿 2 秒！判定假動作無效';
+        }
+      }
+    }
+    if (e.code === 'KeyL' && state.p2Lifted) {
+      const held = performance.now() - state.p2LiftStart;
+      state.p2Lifted = false;
+      state.p2Ready = false;
+      if (state.gameState === 1) {
+        if (held >= 2000 && state.p2Score < 5) {
+          state.p2Score++;
+          if (state.p2Score >= 5) endSimMatch();
+        } else if (held < 2000) {
+          sfxFakeWarning();
+          document.getElementById('eventTicker').textContent = '⛔ P2 離座未滿 2 秒！判定假動作無效';
+        }
+      }
+    }
+  });
+
+  // === Web Serial 連接 EGO1 ===
+  let port = null, writer = null;
+  async function sendUart(c) {
+    if (!writer) {
+      throw new Error('UART writer 尚未建立，請先連接 EGO1');
+    }
+    await writer.write(new TextEncoder().encode(c));
+    document.getElementById('uartDebug').textContent = 'UART TX: ' + c;
+  }
+
+  document.getElementById('btnConnect').addEventListener('click', async () => {
+    if (!('serial' in navigator)) {
+      alert('目前瀏覽器不支援 Web Serial API，請使用最新版 Chrome 或 Edge，並透過 localhost 或 HTTPS 開啟網頁。');
+      return;
+    }
+
+    if (port && port.readable && port.writable) {
+      document.getElementById('eventTicker').textContent = 'EGO1 已經連線，不需要重複連接';
+      return;
+    }
+
+    try {
+      port = await navigator.serial.requestPort();
+      await port.open({ baudRate: 115200 });
+
+      clearInterval(simInterval);
+      state.mode = 'UART';
+
+      const st = document.getElementById('serialStatus');
+      st.textContent = 'ONLINE // EGO1 已連線 (115200)';
+      st.classList.add('connected');
+      document.getElementById('btnConnect').textContent = '已連線 EGO1';
+      document.getElementById('uartDebug').textContent = 'UART: 已建立連線，等待 FPGA 資料...';
+      document.getElementById('eventTicker').textContent = 'UART 已連線 // 等待 FPGA 回傳感測器狀態';
+
+      writer = port.writable.getWriter();
+
+      const decoder = new TextDecoderStream();
+      const readableClosed = port.readable.pipeTo(decoder.writable).catch(err => {
+        console.error('UART 接收串流結束：', err);
+      });
+      const reader = decoder.readable.getReader();
+
+      let buf = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+
+        buf += value;
+        const lines = buf.split('\n');
+        buf = lines.pop();
+
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+
+          document.getElementById('uartDebug').textContent = 'UART RX: ' + line;
+
+          // FPGA 回傳格式：S:0,T:30,P1:0,P2:0,W:0,R1:0,R2:0,L1:0,L2:0
+          const map = {};
+          line.split(',').forEach(item => {
+            const pair = item.split(':');
+            if (pair.length !== 2) return;
+            const key = pair[0].trim();
+            const value = Number.parseInt(pair[1].trim(), 10);
+            if (key && Number.isFinite(value)) map[key] = value;
+          });
+
+          if (map.S !== undefined) {
+            state.gameState = map.S;
+            const ticker = document.getElementById('eventTicker');
+
+            if (map.S === 0) {
+              ticker.textContent = 'FPGA 待機中 // 請確認 P1、P2 水壺均已放回底座';
+            } else if (map.S === 1) {
+              ticker.textContent = 'READY / GO // FPGA 已啟動比賽！';
+            } else if (map.S === 2) {
+              ticker.textContent = 'RACE FINISHED // FPGA 回報比賽結束';
+            }
+          }
+
+          if (map.T !== undefined) state.timeLeft = map.T;
+          if (map.P1 !== undefined) state.p1Score = map.P1;
+          if (map.P2 !== undefined) state.p2Score = map.P2;
+          if (map.W !== undefined) state.winner = map.W;
+          if (map.R1 !== undefined) state.p1Ready = map.R1 === 1;
+          if (map.R2 !== undefined) state.p2Ready = map.R2 === 1;
+          if (map.L1 !== undefined) state.p1Lifted = map.L1 === 1;
+          if (map.L2 !== undefined) state.p2Lifted = map.L2 === 1;
+        }
+      }
+
+      await reader.releaseLock();
+      await readableClosed;
+    } catch (e) {
+      console.error('EGO1 UART 連線錯誤：', e);
+      document.getElementById('serialStatus').textContent = 'ERROR // UART 連線失敗';
+      document.getElementById('serialStatus').classList.remove('connected');
+      document.getElementById('uartDebug').textContent = 'UART ERROR: ' + (e.message || e);
+      document.getElementById('eventTicker').textContent = '連線失敗：請確認選擇正確的 EGO1 COM Port，並關閉其他占用序列埠的程式';
+    }
+  });
+
+  document.getElementById('btnStart').addEventListener('click', startMatch);
+  document.getElementById('modalBtn').addEventListener('click', startMatch);
+  document.getElementById('btnReset').addEventListener('click', resetMatch);
+
+  // =========================================================================
+  // === 3D 透視賽博龐克夜城渲染引擎 (Pseudo-3D Perspective + 立體多面體超跑) ===
+  // =========================================================================
+
+  // 預先生成夜城天際線大樓
+  const buildings = [];
+  for (let i = 0; i < 36; i++) {
+    buildings.push({
+      xNorm: i / 36,
+      w: 0.024 + (i % 4) * 0.008,
+      h: 0.08 + ((i * 7) % 11) * 0.018,
+      neonColor: i % 3 === 0 ? '#FF003C' : (i % 3 === 1 ? '#00F0FF' : '#FCEE09'),
+      hasSign: i % 4 === 0
+    });
+  }
+
+  // 繪製 3D 立體斜後方視角賽博龐克超跑
+  function draw3DCyberCar(cx, cy, scale, primary, secondary, isBoosting, isReady, tiltAngle) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.scale(scale, scale);
+    ctx.rotate(tiltAngle);
+
+    // 1. 車底地面霓虹投影 (Underglow Shadow)
+    const glowGrad = ctx.createRadialGradient(0, 26, 8, 0, 26, 95);
+    glowGrad.addColorStop(0, isBoosting ? '#FCEE09' : primary);
+    glowGrad.addColorStop(1, 'transparent');
+    ctx.fillStyle = glowGrad;
+    ctx.beginPath();
+    ctx.ellipse(0, 28, 92, 22, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. 寬體後輪 (3D 立體圓柱感)
+    [-56, 56].forEach(wx => {
+      // 輪胎厚胎壁
+      ctx.fillStyle = '#0c0c14';
+      ctx.beginPath();
+      ctx.roundRect(wx - 15, 2, 30, 32, 6);
+      ctx.fill();
+      ctx.strokeStyle = '#2a2a3d';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+
+      // 輪圈發光邊條
+      ctx.strokeStyle = secondary;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(wx - 11, 8);
+      ctx.lineTo(wx - 11, 28);
+      ctx.stroke();
+    });
+
+    // 3. 車身下半部擴散器與保險桿 (3D 暗面立體陰影)
+    ctx.fillStyle = '#120b24';
+    ctx.beginPath();
+    ctx.moveTo(-64, 18);
+    ctx.lineTo(64, 18);
+    ctx.lineTo(56, 26);
+    ctx.lineTo(-56, 26);
+    ctx.closePath();
+    ctx.fill();
+
+    // 4. 主車體楔形裝甲 (多面體明暗分層)
+    // 側面暗部
+    ctx.fillStyle = primary;
+    ctx.beginPath();
+    ctx.moveTo(-68, 16);
+    ctx.lineTo(-56, -8);
+    ctx.lineTo(56, -8);
+    ctx.lineTo(68, 16);
+    ctx.closePath();
+    ctx.fill();
+
+    // 車頂與引擎蓋亮面 (3D 頂面受光)
+    const topGrad = ctx.createLinearGradient(0, -34, 0, -6);
+    topGrad.addColorStop(0, '#ffffff');
+    topGrad.addColorStop(0.25, primary);
+    topGrad.addColorStop(1, '#1a0626');
+    ctx.fillStyle = topGrad;
+    ctx.beginPath();
+    ctx.moveTo(-54, -8);
+    ctx.lineTo(-34, -30);
+    ctx.lineTo(34, -30);
+    ctx.lineTo(54, -8);
+    ctx.closePath();
+    ctx.fill();
+
+    // 5. 賽博龐克斜切後擋風玻璃 / 散熱百葉窗
+    ctx.fillStyle = '#070410';
+    ctx.beginPath();
+    ctx.moveTo(-30, -27);
+    ctx.lineTo(30, -27);
+    ctx.lineTo(40, -11);
+    ctx.lineTo(-40, -11);
+    ctx.closePath();
+    ctx.fill();
+
+    // 玻璃霓虹反光條
+    ctx.strokeStyle = secondary;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(-24, -22);
+    ctx.lineTo(24, -22);
+    ctx.moveTo(-30, -16);
+    ctx.lineTo(30, -16);
+    ctx.stroke();
+
+    // 6. 懸浮式高聳賽博尾翼 (3D 雙支柱 + 翼面)
+    ctx.fillStyle = '#18102c';
+    ctx.fillRect(-38, -42, 6, 16);
+    ctx.fillRect(32, -42, 6, 16);
+
+    ctx.fillStyle = secondary;
+    ctx.shadowBlur = 14;
+    ctx.shadowColor = secondary;
+    ctx.beginPath();
+    ctx.moveTo(-62, -44);
+    ctx.lineTo(62, -44);
+    ctx.lineTo(56, -38);
+    ctx.lineTo(-56, -38);
+    ctx.closePath();
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    // 7. 貫穿式貫通 LED 尾燈組
+    ctx.shadowBlur = 18;
+    ctx.shadowColor = '#FF003C';
+    ctx.fillStyle = '#FF003C';
+    ctx.fillRect(-52, -3, 104, 6);
+    ctx.fillStyle = '#FFF';
+    ctx.fillRect(-46, -1, 92, 2);
+    ctx.shadowBlur = 0;
+
+    // 8. 雙出氮氣噴射排氣管 + 動態藍黃尾焰
+    [-28, 28].forEach(ex => {
+      ctx.fillStyle = '#222';
+      ctx.beginPath();
+      ctx.arc(ex, 11, 7, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (state.gameState === 1) {
+        const flameR = isBoosting ? (24 + Math.random() * 14) : (9 + Math.random() * 5);
+        const fGrad = ctx.createRadialGradient(ex, 12, 1, ex, 16, flameR);
+        fGrad.addColorStop(0, '#FFFFFF');
+        fGrad.addColorStop(0.4, isBoosting ? '#00F0FF' : '#FCEE09');
+        fGrad.addColorStop(1, 'transparent');
+        ctx.fillStyle = fGrad;
+        ctx.beginPath();
+        ctx.arc(ex, 14, flameR, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    });
+
+    // 9. 充能滿 2 秒時的車身能量護盾環
+    if (isReady) {
+      ctx.strokeStyle = '#FCEE09';
+      ctx.lineWidth = 3;
+      ctx.setLineDash([10, 6]);
+      ctx.beginPath();
+      ctx.ellipse(0, -4, 78, 46, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.restore();
+  }
+
+  let lastTime = performance.now();
+  function loop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000);
+    lastTime = now;
+
+    updateHUD(now);
+
+    // 物理推進與動畫衰減
+    state.p1Dist += (state.p1Score - state.p1Dist) * 5.5 * dt;
+    state.p2Dist += (state.p2Score - state.p2Dist) * 5.5 * dt;
+    if (state.p1BoostTimer > 0) state.p1BoostTimer = Math.max(0, state.p1BoostTimer - dt);
+    if (state.p2BoostTimer > 0) state.p2BoostTimer = Math.max(0, state.p2BoostTimer - dt);
+    if (state.shake > 0) state.shake = Math.max(0, state.shake - 45 * dt);
+
+    const baseSpeed = state.gameState === 1 ? (240 + (state.p1Score + state.p2Score) * 45) : 50;
+    state.roadScroll = (state.roadScroll + baseSpeed * dt) % 120;
+
+    const W = canvas.width;
+    const H = canvas.height;
+    const horizonY = H * 0.40; // 地平線高度
+
+    ctx.save();
+    if (state.shake > 0.5) {
+      ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
+    }
+
+    // 1. 夜城漸層天空
+    const skyGrad = ctx.createLinearGradient(0, 0, 0, horizonY);
+    skyGrad.addColorStop(0, '#04010a');
+    skyGrad.addColorStop(0.55, '#190836');
+    skyGrad.addColorStop(1, '#3b0a45');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, W, horizonY);
+
+    // 2. 賽博龐克巨型全息夕陽 / 數據圓環
+    const sunX = W * 0.5;
+    const sunY = horizonY * 0.82;
+    const sunR = Math.min(W, H) * 0.19;
+    const sunGrad = ctx.createLinearGradient(0, sunY - sunR, 0, sunY + sunR);
+    sunGrad.addColorStop(0, '#FCEE09');
+    sunGrad.addColorStop(0.5, '#FF003C');
+    sunGrad.addColorStop(1, '#7000FF');
+    ctx.fillStyle = sunGrad;
+    ctx.beginPath();
+    ctx.arc(sunX, sunY, sunR, Math.PI, 0);
+    ctx.fill();
+
+    // 夕陽橫切條紋
+    ctx.fillStyle = '#190836';
+    for (let sy = sunY - sunR * 0.45; sy < sunY; sy += 9) {
+      ctx.fillRect(sunX - sunR, sy, sunR * 2, 3);
+    }
+
+    // 3. 夜城遠景摩天大樓剪影與霓虹看板
+    buildings.forEach(b => {
+      const bx = b.xNorm * W;
+      const bw = b.w * W;
+      const bh = b.h * H;
+      ctx.fillStyle = '#080414';
+      ctx.fillRect(bx, horizonY - bh, bw, bh);
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.25)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(bx, horizonY - bh, bw, bh);
+
+      if (b.hasSign) {
+        ctx.fillStyle = b.neonColor;
+        ctx.fillRect(bx + bw * 0.2, horizonY - bh * 0.75, bw * 0.6, bh * 0.35);
+      }
+    });
+
+    // 4. 3D 透視高速公路路面
+    const roadTopW = W * 0.14;
+    const roadBotW = W * 0.92;
+    const roadGrad = ctx.createLinearGradient(0, horizonY, 0, H);
+    roadGrad.addColorStop(0, '#090517');
+    roadGrad.addColorStop(1, '#120a2a');
+    ctx.fillStyle = roadGrad;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5 - roadTopW * 0.5, horizonY);
+    ctx.lineTo(W * 0.5 + roadTopW * 0.5, horizonY);
+    ctx.lineTo(W * 0.5 + roadBotW * 0.5, H);
+    ctx.lineTo(W * 0.5 - roadBotW * 0.5, H);
+    ctx.closePath();
+    ctx.fill();
+
+    // 透視路面橫向網格線 (模擬高速前進)
+    const numStrips = 18;
+    for (let i = 0; i < numStrips; i++) {
+      const p1 = Math.pow((i + (state.roadScroll / 120)) / numStrips, 2.2);
+      const y = horizonY + p1 * (H - horizonY);
+      const halfW = (roadTopW * 0.5) + p1 * ((roadBotW - roadTopW) * 0.5);
+
+      ctx.strokeStyle = i % 2 === 0 ? 'rgba(0, 240, 255, 0.22)' : 'rgba(255, 0, 60, 0.14)';
+      ctx.lineWidth = 1 + p1 * 2;
+      ctx.beginPath();
+      ctx.moveTo(W * 0.5 - halfW, y);
+      ctx.lineTo(W * 0.5 + halfW, y);
+      ctx.stroke();
+    }
+
+    // 賽道左右霓虹護欄光束
+    ctx.shadowBlur = 15;
+    ctx.shadowColor = '#00F0FF';
+    ctx.strokeStyle = '#00F0FF';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5 - roadTopW * 0.5, horizonY);
+    ctx.lineTo(W * 0.5 - roadBotW * 0.5, H);
+    ctx.moveTo(W * 0.5 + roadTopW * 0.5, horizonY);
+    ctx.lineTo(W * 0.5 + roadBotW * 0.5, H);
+    ctx.stroke();
+
+    // 中央雙黃/洋紅分隔線
+    ctx.shadowColor = '#FCEE09';
+    ctx.strokeStyle = '#FCEE09';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([22, 18]);
+    ctx.lineDashOffset = -state.roadScroll;
+    ctx.beginPath();
+    ctx.moveTo(W * 0.5, horizonY);
+    ctx.lineTo(W * 0.5, H);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.shadowBlur = 0;
+
+    // 5. 繪製 5 格賽道進度全息拱門/地面標線
+    for (let step = 1; step <= 5; step++) {
+      const t = step / 5; // 1=近處起點前第一格, 5=地平線前終點線
+      // 讓 0 格在畫面下方 (y ~ H*0.84), 5 格在遠方衝線區 (y ~ horizonY + (H-horizonY)*0.22)
+      const depth = 0.84 - t * 0.62;
+      const y = horizonY + depth * (H - horizonY);
+      const halfW = (roadTopW * 0.5) + depth * ((roadBotW - roadTopW) * 0.5);
+
+      if (step === 5) {
+        // 終點線黑白黃棋盤格
+        const cols = 16;
+        const cw = (halfW * 2) / cols;
+        for (let c = 0; c < cols; c++) {
+          ctx.fillStyle = c % 2 === 0 ? '#FCEE09' : '#FF003C';
+          ctx.fillRect(W * 0.5 - halfW + c * cw, y - 5, cw, 10);
+        }
+        ctx.fillStyle = '#FCEE09';
+        ctx.font = '900 13px Orbitron';
+        ctx.fillText('FINISH // 5/5', W * 0.5 - 48, y - 10);
+      } else {
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(W * 0.5 - halfW, y);
+        ctx.lineTo(W * 0.5 + halfW, y);
+        ctx.stroke();
+      }
+    }
+
+    // 6. 計算兩台 3D 賽車的透視座標與縮放比 (往前衝會向地平線縱深推進并自然縮小)
+    const p1Progress = Math.min(5, state.p1Dist) / 5;
+    const p1Depth = 0.84 - p1Progress * 0.62;
+    const p1Y = horizonY + p1Depth * (H - horizonY);
+    const p1HalfRoad = (roadTopW * 0.5) + p1Depth * ((roadBotW - roadTopW) * 0.5);
+    const p1X = W * 0.5 - p1HalfRoad * 0.46;
+    const p1Scale = 0.58 + p1Depth * 0.72;
+
+    const p2Progress = Math.min(5, state.p2Dist) / 5;
+    const p2Depth = 0.84 - p2Progress * 0.62;
+    const p2Y = horizonY + p2Depth * (H - horizonY);
+    const p2HalfRoad = (roadTopW * 0.5) + p2Depth * ((roadBotW - roadTopW) * 0.5);
+    const p2X = W * 0.5 + p2HalfRoad * 0.46;
+    const p2Scale = 0.58 + p2Depth * 0.72;
+
+    // 遠車先畫、近車後畫（正確 3D 遮擋順序）
+    const cars = [
+      { id: 1, x: p1X, y: p1Y, scale: p1Scale, c1: '#FF003C', c2: '#00F0FF', boost: state.p1BoostTimer > 0, ready: state.p1Ready, tilt: Math.sin(now * 0.015) * 0.015 },
+      { id: 2, x: p2X, y: p2Y, scale: p2Scale, c1: '#00F0FF', c2: '#FCEE09', boost: state.p2BoostTimer > 0, ready: state.p2Ready, tilt: Math.cos(now * 0.015) * 0.015 }
+    ].sort((a, b) => a.y - b.y);
+
+    cars.forEach(c => {
+      draw3DCyberCar(c.x, c.y, c.scale, c.c1, c.c2, c.boost, c.ready, c.tilt);
+    });
+
+    // 7. 氮氣噴射時的螢幕邊緣速度線
+    if (state.p1BoostTimer > 0 || state.p2BoostTimer > 0) {
+      ctx.strokeStyle = 'rgba(0, 240, 255, 0.45)';
+      ctx.lineWidth = 2;
+      state.speedLines.forEach(sl => {
+        const sx = sl.x * W;
+        const sy = sl.y * H;
+        const dx = (sx - W * 0.5) * 0.15;
+        const dy = (sy - horizonY) * 0.15;
+        ctx.beginPath();
+        ctx.moveTo(sx, sy);
+        ctx.lineTo(sx + dx, sy + dy);
+        ctx.stroke();
+      });
+    }
+
+    // 8. 浮動得分文字特效
+    for (let i = state.popups.length - 1; i >= 0; i--) {
+      const p = state.popups[i];
+      p.y -= 45 * dt;
+      p.life -= 0.9 * dt;
+      if (p.life <= 0) {
+        state.popups.splice(i, 1);
+        continue;
+      }
+      ctx.globalAlpha = p.life;
+      ctx.fillStyle = p.color;
+      ctx.font = '900 22px Orbitron';
+      ctx.shadowBlur = 12;
+      ctx.shadowColor = p.color;
+      ctx.fillText(p.text, p.x - 90, p.y);
+      ctx.shadowBlur = 0;
+    }
+    ctx.globalAlpha = 1;
+
+    ctx.restore();
+    requestAnimationFrame(loop);
+  }
+
+  requestAnimationFrame(loop);
+})();
+</script>
+</body>
+</html>
