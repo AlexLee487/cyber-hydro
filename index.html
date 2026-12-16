@@ -397,7 +397,7 @@
         </div>
         <div class="charge-wrap">
           <div class="charge-track"><div class="charge-fill" id="p1ChargeBar"></div></div>
-          <div class="charge-label" id="p1ChargeText">底座待機 (0)</div>
+          <div class="charge-label" id="p1ChargeText">底座待機 (1)</div>
         </div>
       </div>
 
@@ -421,7 +421,7 @@
         </div>
         <div class="charge-wrap">
           <div class="charge-track"><div class="charge-fill" id="p2ChargeBar"></div></div>
-          <div class="charge-label" id="p2ChargeText">底座待機 (0)</div>
+          <div class="charge-label" id="p2ChargeText">底座待機 (1)</div>
         </div>
       </div>
     </div>
@@ -569,12 +569,12 @@
   let prevP1 = 0, prevP2 = 0, prevR1 = false, prevR2 = false, prevGS = 0;
 
   function updateHUD(now) {
-    // 計算 2 秒充能條（單機模擬與 EGO1 UART 模式皆為「拿起時充能、放回時推進」）
+    // 計算 2 秒充能條（拿起時充能、放回底座時推進）
     let p1Pct = 0, p2Pct = 0;
     if (state.gameState === 1) {
       if (state.p1Lifted) {
         p1Pct = Math.min(100, ((now - state.p1LiftStart) / 2000) * 100);
-        if (state.p1Ready || p1Pct >= 100) {
+        if (p1Pct >= 100) {
           p1Pct = 100;
           state.p1Ready = true;
           state.p1Charged = true;
@@ -585,7 +585,7 @@
 
       if (state.p2Lifted) {
         p2Pct = Math.min(100, ((now - state.p2LiftStart) / 2000) * 100);
-        if (state.p2Ready || p2Pct >= 100) {
+        if (p2Pct >= 100) {
           p2Pct = 100;
           state.p2Ready = true;
           state.p2Charged = true;
@@ -620,14 +620,14 @@
     bar1.classList.toggle('full', state.p1Ready);
     const txt1 = document.getElementById('p1ChargeText');
     txt1.classList.toggle('ready', state.p1Ready);
-    txt1.textContent = state.p1Ready ? '⚡ 充能完成！放回衝刺' : (state.p1Lifted ? '飲水充能中...' : '底座待機 (0)');
+    txt1.textContent = state.p1Ready ? '⚡ 充能完成！放回衝刺' : (state.p1Lifted ? '飲水充能中...' : '底座待機 (1)');
 
     const bar2 = document.getElementById('p2ChargeBar');
     bar2.style.width = p2Pct + '%';
     bar2.classList.toggle('full', state.p2Ready);
     const txt2 = document.getElementById('p2ChargeText');
     txt2.classList.toggle('ready', state.p2Ready);
-    txt2.textContent = state.p2Ready ? '⚡ 充能完成！放回衝刺' : (state.p2Lifted ? '飲水充能中...' : '底座待機 (0)');
+    txt2.textContent = state.p2Ready ? '⚡ 充能完成！放回衝刺' : (state.p2Lifted ? '飲水充能中...' : '底座待機 (1)');
 
     // 5 格能量塊
     document.querySelectorAll('#p1Cells .cell').forEach((el, idx) => {
@@ -696,11 +696,10 @@
         return;
       }
 
-      // FPGA 的 GAME_FSM 要求按下開始當下，P1、P2 都必須在底座。
-      // L1/L2 = 1 代表水壺已拿起；0 代表水壺在底座。
+      // 反轉後邏輯：L1/L2 = 0 代表水壺已拿起；1 代表水壺在底座。
       if (state.p1Lifted || state.p2Lifted) {
         document.getElementById('eventTicker').textContent =
-          '無法開始：請先讓 P1、P2 兩個光敏電阻都處於遮光／底座狀態';
+          '無法開始：請先讓 P1、P2 兩個水壺都放回底座狀態 (L1=1, L2=1)';
         sfxFakeWarning();
         return;
       }
@@ -936,26 +935,16 @@
           }
 
           if (map.T !== undefined) state.timeLeft = map.T;
-          if (map.W !== undefined) state.winner = map.W;
 
-          // FPGA 回報 R1/R2 = 1 時標記充能完成（此時賽車尚未移動，等待放回底座）
-          if (map.R1 !== undefined && map.R1 === 1 && state.gameState === 1) {
-            state.p1Ready = true;
-            state.p1Charged = true;
-          }
-          if (map.R2 !== undefined && map.R2 === 1 && state.gameState === 1) {
-            state.p2Ready = true;
-            state.p2Charged = true;
-          }
-
-          // P1：拿起 (0->1) 開始充能；放回底座 (1->0) 且已充能才移動一格
+          // P1（已反轉）：L1=0 拿起開始充能；L1=1 放回底座且滿 2 秒才移動一格
           if (map.L1 !== undefined) {
-            const newL1 = map.L1 === 1;
+            const newL1 = map.L1 === 0;
             if (newL1 && !state.p1Lifted) {
               state.p1LiftStart = performance.now();
               state.p1Charged = false;
             } else if (!newL1 && state.p1Lifted && prevGameState === 1 && map.S !== 0) {
-              if (state.p1Charged) {
+              const heldMs = performance.now() - state.p1LiftStart;
+              if (state.p1Charged || heldMs >= 2000) {
                 if (state.p1Score < 5) state.p1Score++;
               } else {
                 sfxFakeWarning();
@@ -967,14 +956,15 @@
             state.p1Lifted = newL1;
           }
 
-          // P2：拿起 (0->1) 開始充能；放回底座 (1->0) 且已充能才移動一格
+          // P2（已反轉）：L2=0 拿起開始充能；L2=1 放回底座且滿 2 秒才移動一格
           if (map.L2 !== undefined) {
-            const newL2 = map.L2 === 1;
+            const newL2 = map.L2 === 0;
             if (newL2 && !state.p2Lifted) {
               state.p2LiftStart = performance.now();
               state.p2Charged = false;
             } else if (!newL2 && state.p2Lifted && prevGameState === 1 && map.S !== 0) {
-              if (state.p2Charged) {
+              const heldMs = performance.now() - state.p2LiftStart;
+              if (state.p2Charged || heldMs >= 2000) {
                 if (state.p2Score < 5) state.p2Score++;
               } else {
                 sfxFakeWarning();
@@ -984,6 +974,15 @@
               state.p2Ready = false;
             }
             state.p2Lifted = newL2;
+          }
+
+          // 比賽結束時依目前計分判定勝者，確保畫面與分數一致
+          if (state.gameState === 2) {
+            if (state.p1Score > state.p2Score) state.winner = 1;
+            else if (state.p2Score > state.p1Score) state.winner = 2;
+            else state.winner = 3;
+          } else if (map.W !== undefined) {
+            state.winner = map.W;
           }
         }
       }
@@ -1298,7 +1297,6 @@
     // 5. 繪製 5 格賽道進度全息拱門/地面標線
     for (let step = 1; step <= 5; step++) {
       const t = step / 5; // 1=近處起點前第一格, 5=地平線前終點線
-      // 讓 0 格在畫面下方 (y ~ H*0.84), 5 格在遠方衝線區 (y ~ horizonY + (H-horizonY)*0.22)
       const depth = 0.84 - t * 0.62;
       const y = horizonY + depth * (H - horizonY);
       const halfW = (roadTopW * 0.5) + depth * ((roadBotW - roadTopW) * 0.5);
@@ -1324,7 +1322,7 @@
       }
     }
 
-    // 6. 計算兩台 3D 賽車的透視座標與縮放比 (往前衝會向地平線縱深推進並自然縮小)
+    // 6. 計算兩台 3D 賽車的透視座標與縮放比
     const p1Progress = Math.min(5, state.p1Dist) / 5;
     const p1Depth = 0.84 - p1Progress * 0.62;
     const p1Y = horizonY + p1Depth * (H - horizonY);
