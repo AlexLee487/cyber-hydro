@@ -85,7 +85,7 @@
     background: var(--cp-yellow);
     color: #000;
     border: none;
-    padding: 9px 18px;
+    padding: 9px 16px;
     font-family: 'Orbitron', 'Noto Sans TC', sans-serif;
     font-weight: 900;
     font-size: 12px;
@@ -100,6 +100,7 @@
   .cp-btn.cyan { background: var(--cp-cyan); }
   .cp-btn.red { background: var(--cp-red); color: #fff; }
   .cp-btn.purple { background: var(--cp-purple); color: #fff; }
+  .cp-btn.dark { background: #1e1438; color: var(--cp-cyan); border: 1px solid var(--cp-cyan); }
 
   .status-pill {
     padding: 6px 12px;
@@ -263,7 +264,7 @@
     font-size: 11px;
     font-weight: 700;
     color: #bbb;
-    min-width: 145px;
+    min-width: 155px;
   }
 
   .charge-label.ready {
@@ -375,6 +376,7 @@
   <div class="controls">
     <span id="serialStatus" class="status-pill">OFFLINE // 單機模擬模式</span>
     <button id="btnConnect" class="cp-btn cyan">連接 EGO1 (UART)</button>
+    <button id="btnPolarity" class="cp-btn dark">極性：照光=1充能</button>
     <button id="btnStart" class="cp-btn">開始比賽 [SPACE]</button>
     <button id="btnReset" class="cp-btn red">重置 [R]</button>
     <button id="btnAudio" class="cp-btn purple">音效：開</button>
@@ -397,7 +399,7 @@
         </div>
         <div class="charge-wrap">
           <div class="charge-track"><div class="charge-fill" id="p1ChargeBar"></div></div>
-          <div class="charge-label" id="p1ChargeText">底座待機</div>
+          <div class="charge-label" id="p1ChargeText">遮光底座待機</div>
         </div>
       </div>
 
@@ -407,7 +409,7 @@
           <div class="timer-tag">TIME LEFT</div>
           <div class="timer-num" id="timerNum">30</div>
         </div>
-        <div class="event-ticker" id="eventTicker">SYSTEM READY // 雙壺放上底座即可開賽</div>
+        <div class="event-ticker" id="eventTicker">SYSTEM READY // 雙壺遮光放上底座即可開賽</div>
       </div>
 
       <!-- Player 2 HUD -->
@@ -421,7 +423,7 @@
         </div>
         <div class="charge-wrap">
           <div class="charge-track"><div class="charge-fill" id="p2ChargeBar"></div></div>
-          <div class="charge-label" id="p2ChargeText">底座待機</div>
+          <div class="charge-label" id="p2ChargeText">遮光底座待機</div>
         </div>
       </div>
     </div>
@@ -448,7 +450,6 @@
   const canvas = document.getElementById('gameCanvas');
   const ctx = canvas.getContext('2d');
 
-  // === 響應式畫布尺寸 ===
   function resizeCanvas() {
     canvas.width = canvas.parentElement.clientWidth;
     canvas.height = canvas.parentElement.clientHeight;
@@ -472,26 +473,20 @@
     p2LiftStart: 0,
     p1Charged: false,
     p2Charged: false,
-    // UART 原始光敏值與開賽自動鎖定之底座遮光基準值
     rawL1: 0,
     rawL2: 0,
-    baseL1: 0,
-    baseL2: 0,
-    // 3D 賽道進度與動態物理參數 (0.0 ~ 5.0 格)
+    // 預設：照光(拿起)=1 充能，遮光(放回)=0 推進；可按上方按鈕一鍵反轉
+    brightVal: 1,
     p1Dist: 0,
     p2Dist: 0,
     p1BoostTimer: 0,
     p2BoostTimer: 0,
-    p1Tilt: 0,
-    p2Tilt: 0,
     roadScroll: 0,
     shake: 0,
-    particles: [],
     speedLines: [],
     popups: []
   };
 
-  // 初始化高速速度線
   for (let i = 0; i < 45; i++) {
     state.speedLines.push({
       x: Math.random(),
@@ -500,6 +495,20 @@
       speed: 0.015 + Math.random() * 0.03
     });
   }
+
+  // 一鍵切換光敏極性（防止分壓接反）
+  document.getElementById('btnPolarity').addEventListener('click', (e) => {
+    state.brightVal = state.brightVal === 1 ? 0 : 1;
+    e.target.textContent = state.brightVal === 1 ? '極性：照光=1充能' : '極性：照光=0充能';
+    state.p1Lifted = false;
+    state.p2Lifted = false;
+    state.p1Ready = false;
+    state.p2Ready = false;
+    state.p1Charged = false;
+    state.p2Charged = false;
+    document.getElementById('eventTicker').textContent =
+      `已切換感測極性：現在 L=${state.brightVal} 代表照光充能、L=${1 - state.brightVal} 代表遮光底座`;
+  });
 
   // === 賽博龐克音效引擎 ===
   let audioEnabled = true;
@@ -618,16 +627,19 @@
     prevR2 = state.p2Ready;
     prevGS = state.gameState;
 
-    // 充能條與文字
+    // 充能條與狀態文字
     const bar1 = document.getElementById('p1ChargeBar');
     bar1.style.width = p1Pct + '%';
     bar1.classList.toggle('full', state.p1Ready);
     const txt1 = document.getElementById('p1ChargeText');
     txt1.classList.toggle('ready', state.p1Ready);
-    if (state.gameState === 1) {
-      txt1.textContent = state.p1Ready ? '⚡ 充能完成！放回衝刺' : (state.p1Lifted ? '飲水充能中...' : (state.mode === 'UART' ? `底座待機 (L1:${state.rawL1})` : '底座待機'));
+    if (state.mode === 'UART') {
+      const isDark1 = state.rawL1 !== state.brightVal;
+      txt1.textContent = state.p1Ready
+        ? '⚡ 充能完成！放回衝刺'
+        : (!isDark1 ? `照光飲水充能中 (L1:${state.rawL1})` : `遮光在座 (L1:${state.rawL1})`);
     } else {
-      txt1.textContent = state.mode === 'UART' ? `即時感測 (L1:${state.rawL1})` : '底座待機';
+      txt1.textContent = state.p1Ready ? '⚡ 充能完成！放回衝刺' : (state.p1Lifted ? '飲水充能中...' : '遮光底座待機');
     }
 
     const bar2 = document.getElementById('p2ChargeBar');
@@ -635,10 +647,13 @@
     bar2.classList.toggle('full', state.p2Ready);
     const txt2 = document.getElementById('p2ChargeText');
     txt2.classList.toggle('ready', state.p2Ready);
-    if (state.gameState === 1) {
-      txt2.textContent = state.p2Ready ? '⚡ 充能完成！放回衝刺' : (state.p2Lifted ? '飲水充能中...' : (state.mode === 'UART' ? `底座待機 (L2:${state.rawL2})` : '底座待機'));
+    if (state.mode === 'UART') {
+      const isDark2 = state.rawL2 !== state.brightVal;
+      txt2.textContent = state.p2Ready
+        ? '⚡ 充能完成！放回衝刺'
+        : (!isDark2 ? `照光飲水充能中 (L2:${state.rawL2})` : `遮光在座 (L2:${state.rawL2})`);
     } else {
-      txt2.textContent = state.mode === 'UART' ? `即時感測 (L2:${state.rawL2})` : '底座待機';
+      txt2.textContent = state.p2Ready ? '⚡ 充能完成！放回衝刺' : (state.p2Lifted ? '飲水充能中...' : '遮光底座待機');
     }
 
     // 5 格能量塊
@@ -696,7 +711,7 @@
     }
   }
 
-  // === 開賽、重置與結算控制（統一無死鎖架構） ===
+  // === 開賽、重置與結算控制 ===
   let matchInterval = null;
 
   async function startMatch() {
@@ -707,9 +722,6 @@
         document.getElementById('eventTicker').textContent = '錯誤：尚未連接 EGO1，請先按「連接 EGO1」';
         return;
       }
-      // 開賽前請先讓雙壺遮住光敏電阻，按下開賽當下自動鎖定為底座基準值
-      state.baseL1 = state.rawL1;
-      state.baseL2 = state.rawL2;
       try { await sendUart('S'); } catch (e) {}
     } else {
       if (state.p1Lifted || state.p2Lifted) {
@@ -736,7 +748,7 @@
     prevP2 = 0;
 
     document.getElementById('eventTicker').textContent = state.mode === 'UART'
-      ? `GO! 已鎖定底座遮光基準 (L1=${state.baseL1}, L2=${state.baseL2})，拿起滿 2 秒放回衝刺！`
+      ? `GO! 拿起水壺照光 (L=${state.brightVal}) 滿 2 秒充能，放回遮光 (L=${1 - state.brightVal}) 衝刺！`
       : 'GO! 按住 A / L 滿 2 秒放開觸發氮氣加速！';
     playSound(520, 'square', 0.25, 0.1, 880);
 
@@ -771,7 +783,7 @@
     state.p2Charged = false;
     prevP1 = 0;
     prevP2 = 0;
-    document.getElementById('eventTicker').textContent = 'SYSTEM READY // 雙壺放上底座遮光即可開賽';
+    document.getElementById('eventTicker').textContent = 'SYSTEM READY // 雙壺遮光放上底座即可開賽';
   }
 
   function endMatch() {
@@ -867,7 +879,7 @@
       st.classList.add('connected');
       document.getElementById('btnConnect').textContent = '已連線 EGO1';
       document.getElementById('uartDebug').textContent = 'UART: 已建立連線，等待 FPGA 資料...';
-      document.getElementById('eventTicker').textContent = 'UART 已連線 // 雙壺遮住光敏電阻後按「啟動引擎」開始';
+      document.getElementById('eventTicker').textContent = 'UART 已連線 // 雙壺放上底座遮光後按「啟動引擎」';
 
       writer = port.writable.getWriter();
 
@@ -904,12 +916,12 @@
 
           if (map.L1 !== undefined) {
             state.rawL1 = map.L1;
+            const isBright1 = (map.L1 === state.brightVal);
             if (state.gameState === 1) {
-              const newL1 = (map.L1 !== state.baseL1);
-              if (newL1 && !state.p1Lifted) {
+              if (isBright1 && !state.p1Lifted) {
                 state.p1LiftStart = performance.now();
                 state.p1Charged = false;
-              } else if (!newL1 && state.p1Lifted) {
+              } else if (!isBright1 && state.p1Lifted) {
                 const heldMs = performance.now() - state.p1LiftStart;
                 if (state.p1Charged || heldMs >= 2000) {
                   if (state.p1Score < 5) state.p1Score++;
@@ -921,18 +933,18 @@
                 state.p1Charged = false;
                 state.p1Ready = false;
               }
-              state.p1Lifted = newL1;
+              state.p1Lifted = isBright1;
             }
           }
 
           if (map.L2 !== undefined) {
             state.rawL2 = map.L2;
+            const isBright2 = (map.L2 === state.brightVal);
             if (state.gameState === 1) {
-              const newL2 = (map.L2 !== state.baseL2);
-              if (newL2 && !state.p2Lifted) {
+              if (isBright2 && !state.p2Lifted) {
                 state.p2LiftStart = performance.now();
                 state.p2Charged = false;
-              } else if (!newL2 && state.p2Lifted) {
+              } else if (!isBright2 && state.p2Lifted) {
                 const heldMs = performance.now() - state.p2LiftStart;
                 if (state.p2Charged || heldMs >= 2000) {
                   if (state.p2Score < 5) state.p2Score++;
@@ -944,7 +956,7 @@
                 state.p2Charged = false;
                 state.p2Ready = false;
               }
-              state.p2Lifted = newL2;
+              state.p2Lifted = isBright2;
             }
           }
         }
