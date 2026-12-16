@@ -304,10 +304,15 @@
 
   /* Bottom Bar */
   .bottom-hud {
+    position: fixed;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    z-index: 50;
     display: flex;
     justify-content: space-between;
     align-items: center;
-    background: rgba(7, 3, 18, 0.82);
+    background: rgba(7, 3, 18, 0.92);
     border-top: 1px solid rgba(0, 240, 255, 0.3);
     padding: 8px 16px;
     font-size: 12px;
@@ -433,10 +438,7 @@
   <div class="modal-overlay" id="modalOverlay">
     <div class="modal-tag" id="modalTag">NIGHT CITY CYBER-CIRCUIT // 3D PERSPECTIVE</div>
     <div class="modal-title" id="modalTitle">準備衝線 // READY</div>
-    <div class="modal-text" id="modalText">
-      請將雙人水壺放上 5528 光敏底座（遮光 = 0），先連接 EGO1 UART，再按下「開始比賽」！<br>
-      拿起水壺喝水 <b>滿 2.0 秒</b> 充能完畢後放回底座，即可觸發<b>氮氣超頻噴射（Nitro Boost）</b>，率先完成 5 次補水衝過終點線獲勝！
-    </div>
+    <div class="modal-text" id="modalText" style="display: none;"></div>
     <button id="modalBtn" class="cp-btn" style="font-size:16px; padding:14px 32px;">啟動引擎 // IGNITION</button>
   </div>
 </div>
@@ -468,6 +470,8 @@
     p2Ready: false,
     p1LiftStart: 0,
     p2LiftStart: 0,
+    p1Charged: false,  // P1 拿起充能滿 2 秒旗標
+    p2Charged: false,  // P2 拿起充能滿 2 秒旗標
     // 3D 賽道進度與動態物理參數 (0.0 ~ 5.0 格)
     p1Dist: 0,
     p2Dist: 0,
@@ -565,25 +569,35 @@
   let prevP1 = 0, prevP2 = 0, prevR1 = false, prevR2 = false, prevGS = 0;
 
   function updateHUD(now) {
-    // 模擬模式下計算 2 秒充能條
+    // 計算 2 秒充能條（單機模擬與 EGO1 UART 模式皆為「拿起時充能、放回時推進」）
     let p1Pct = 0, p2Pct = 0;
-    if (state.mode === 'SIM') {
-      if (state.p1Lifted && state.gameState === 1) {
+    if (state.gameState === 1) {
+      if (state.p1Lifted) {
         p1Pct = Math.min(100, ((now - state.p1LiftStart) / 2000) * 100);
-        state.p1Ready = p1Pct >= 100;
+        if (state.p1Ready || p1Pct >= 100) {
+          p1Pct = 100;
+          state.p1Ready = true;
+          state.p1Charged = true;
+        }
       } else {
         state.p1Ready = false;
       }
-      if (state.p2Lifted && state.gameState === 1) {
+
+      if (state.p2Lifted) {
         p2Pct = Math.min(100, ((now - state.p2LiftStart) / 2000) * 100);
-        state.p2Ready = p2Pct >= 100;
+        if (state.p2Ready || p2Pct >= 100) {
+          p2Pct = 100;
+          state.p2Ready = true;
+          state.p2Charged = true;
+        }
       } else {
         state.p2Ready = false;
       }
     } else {
-      // UART 模式根據 R1/R2 與 L1/L2 顯示
-      p1Pct = state.p1Ready ? 100 : (state.p1Lifted ? 55 : 0);
-      p2Pct = state.p2Ready ? 100 : (state.p2Lifted ? 55 : 0);
+      state.p1Ready = false;
+      state.p2Ready = false;
+      state.p1Charged = false;
+      state.p2Charged = false;
     }
 
     if (state.p1Ready && !prevR1) sfxChargeFull();
@@ -648,7 +662,8 @@
       mTag.textContent = 'NIGHT CITY CYBER-CIRCUIT // 3D PERSPECTIVE';
       mTitle.textContent = '準備衝線 // READY';
       mTitle.style.color = '#FCEE09';
-      mText.innerHTML = '請將雙人水壺放上 5528 光敏底座（遮光 = 0），先連接 EGO1 UART，再按下「開始比賽」！<br>拿起水壺喝水 <b>滿 2.0 秒</b> 充能完畢後放回底座，即可觸發<b>氮氣超頻噴射（Nitro Boost）</b>，率先完成 5 次補水衝過終點線獲勝！';
+      mText.innerHTML = '';
+      mText.style.display = 'none';
       mBtn.textContent = '啟動引擎 // IGNITION';
     } else if (state.gameState === 2) {
       modal.classList.remove('hidden');
@@ -663,6 +678,7 @@
         mTitle.textContent = '雙雄平手 // PHOTO FINISH';
         mTitle.style.color = '#FCEE09';
       }
+      mText.style.display = 'block';
       mText.textContent = `最終補水衝刺次數：PLAYER 01 (${state.p1Score}/5 格)  VS  PLAYER 02 (${state.p2Score}/5 格)`;
       mBtn.textContent = '再戰一場 // REMATCH';
     }
@@ -715,6 +731,10 @@
     state.p1Dist = 0;
     state.p2Dist = 0;
     state.winner = 0;
+    state.p1Charged = false;
+    state.p2Charged = false;
+    prevP1 = 0;
+    prevP2 = 0;
     document.getElementById('eventTicker').textContent = 'GO! 拿起水壺飲水滿 2 秒放回觸發氮氣加速！';
     playSound(520, 'square', 0.25, 0.1, 880);
 
@@ -752,6 +772,10 @@
     state.winner = 0;
     state.p1Ready = false;
     state.p2Ready = false;
+    state.p1Charged = false;
+    state.p2Charged = false;
+    prevP1 = 0;
+    prevP2 = 0;
     document.getElementById('eventTicker').textContent = 'SYSTEM READY // 雙壺放上底座即可開賽';
   }
 
@@ -771,10 +795,12 @@
     if (e.code === 'KeyA' && !state.p1Lifted) {
       state.p1Lifted = true;
       state.p1LiftStart = performance.now();
+      state.p1Charged = false;
     }
     if (e.code === 'KeyL' && !state.p2Lifted) {
       state.p2Lifted = true;
       state.p2LiftStart = performance.now();
+      state.p2Charged = false;
     }
   });
 
@@ -785,6 +811,7 @@
       const held = performance.now() - state.p1LiftStart;
       state.p1Lifted = false;
       state.p1Ready = false;
+      state.p1Charged = false;
       if (state.gameState === 1) {
         if (held >= 2000 && state.p1Score < 5) {
           state.p1Score++;
@@ -799,6 +826,7 @@
       const held = performance.now() - state.p2LiftStart;
       state.p2Lifted = false;
       state.p2Ready = false;
+      state.p2Charged = false;
       if (state.gameState === 1) {
         if (held >= 2000 && state.p2Score < 5) {
           state.p2Score++;
@@ -861,8 +889,8 @@
         if (!value) continue;
 
         buf += value;
-        const lines = buf.split('\n');
-        buf = lines.pop();
+        const lines = buf.split(/(?=S:)/);
+        buf = lines.pop() || '';
 
         for (const rawLine of lines) {
           const line = rawLine.trim();
@@ -880,27 +908,83 @@
             if (key && Number.isFinite(value)) map[key] = value;
           });
 
-          if (map.S !== undefined) {
-            state.gameState = map.S;
-            const ticker = document.getElementById('eventTicker');
+          const prevGameState = state.gameState;
 
-            if (map.S === 0) {
-              ticker.textContent = 'FPGA 待機中 // 請確認 P1、P2 水壺均已放回底座';
-            } else if (map.S === 1) {
-              ticker.textContent = 'READY / GO // FPGA 已啟動比賽！';
-            } else if (map.S === 2) {
-              ticker.textContent = 'RACE FINISHED // FPGA 回報比賽結束';
+          if (map.S !== undefined) {
+            // 回到待機或重新開賽時清空分數與充能狀態
+            if ((map.S === 0 && prevGameState !== 0) || (map.S === 1 && prevGameState !== 1)) {
+              state.p1Score = 0;
+              state.p2Score = 0;
+              state.p1Dist = 0;
+              state.p2Dist = 0;
+              state.p1Charged = false;
+              state.p2Charged = false;
+              prevP1 = 0;
+              prevP2 = 0;
             }
+            if (map.S !== prevGameState) {
+              const ticker = document.getElementById('eventTicker');
+              if (map.S === 0) {
+                ticker.textContent = 'FPGA 待機中 // 請確認 P1、P2 水壺均已放回底座';
+              } else if (map.S === 1) {
+                ticker.textContent = 'READY / GO // FPGA 已啟動比賽！';
+              } else if (map.S === 2) {
+                ticker.textContent = 'RACE FINISHED // FPGA 回報比賽結束';
+              }
+            }
+            state.gameState = map.S;
           }
 
           if (map.T !== undefined) state.timeLeft = map.T;
-          if (map.P1 !== undefined) state.p1Score = map.P1;
-          if (map.P2 !== undefined) state.p2Score = map.P2;
           if (map.W !== undefined) state.winner = map.W;
-          if (map.R1 !== undefined) state.p1Ready = map.R1 === 1;
-          if (map.R2 !== undefined) state.p2Ready = map.R2 === 1;
-          if (map.L1 !== undefined) state.p1Lifted = map.L1 === 1;
-          if (map.L2 !== undefined) state.p2Lifted = map.L2 === 1;
+
+          // FPGA 回報 R1/R2 = 1 時標記充能完成（此時賽車尚未移動，等待放回底座）
+          if (map.R1 !== undefined && map.R1 === 1 && state.gameState === 1) {
+            state.p1Ready = true;
+            state.p1Charged = true;
+          }
+          if (map.R2 !== undefined && map.R2 === 1 && state.gameState === 1) {
+            state.p2Ready = true;
+            state.p2Charged = true;
+          }
+
+          // P1：拿起 (0->1) 開始充能；放回底座 (1->0) 且已充能才移動一格
+          if (map.L1 !== undefined) {
+            const newL1 = map.L1 === 1;
+            if (newL1 && !state.p1Lifted) {
+              state.p1LiftStart = performance.now();
+              state.p1Charged = false;
+            } else if (!newL1 && state.p1Lifted && prevGameState === 1 && map.S !== 0) {
+              if (state.p1Charged) {
+                if (state.p1Score < 5) state.p1Score++;
+              } else {
+                sfxFakeWarning();
+                document.getElementById('eventTicker').textContent = '⛔ P1 離座未滿 2 秒！判定假動作無效';
+              }
+              state.p1Charged = false;
+              state.p1Ready = false;
+            }
+            state.p1Lifted = newL1;
+          }
+
+          // P2：拿起 (0->1) 開始充能；放回底座 (1->0) 且已充能才移動一格
+          if (map.L2 !== undefined) {
+            const newL2 = map.L2 === 1;
+            if (newL2 && !state.p2Lifted) {
+              state.p2LiftStart = performance.now();
+              state.p2Charged = false;
+            } else if (!newL2 && state.p2Lifted && prevGameState === 1 && map.S !== 0) {
+              if (state.p2Charged) {
+                if (state.p2Score < 5) state.p2Score++;
+              } else {
+                sfxFakeWarning();
+                document.getElementById('eventTicker').textContent = '⛔ P2 離座未滿 2 秒！判定假動作無效';
+              }
+              state.p2Charged = false;
+              state.p2Ready = false;
+            }
+            state.p2Lifted = newL2;
+          }
         }
       }
 
@@ -1240,7 +1324,7 @@
       }
     }
 
-    // 6. 計算兩台 3D 賽車的透視座標與縮放比 (往前衝會向地平線縱深推進并自然縮小)
+    // 6. 計算兩台 3D 賽車的透視座標與縮放比 (往前衝會向地平線縱深推進並自然縮小)
     const p1Progress = Math.min(5, state.p1Dist) / 5;
     const p1Depth = 0.84 - p1Progress * 0.62;
     const p1Y = horizonY + p1Depth * (H - horizonY);
