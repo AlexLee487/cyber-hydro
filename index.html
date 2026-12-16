@@ -263,7 +263,7 @@
     font-size: 11px;
     font-weight: 700;
     color: #bbb;
-    min-width: 135px;
+    min-width: 145px;
   }
 
   .charge-label.ready {
@@ -397,7 +397,7 @@
         </div>
         <div class="charge-wrap">
           <div class="charge-track"><div class="charge-fill" id="p1ChargeBar"></div></div>
-          <div class="charge-label" id="p1ChargeText">底座待機 (1)</div>
+          <div class="charge-label" id="p1ChargeText">底座待機</div>
         </div>
       </div>
 
@@ -421,7 +421,7 @@
         </div>
         <div class="charge-wrap">
           <div class="charge-track"><div class="charge-fill" id="p2ChargeBar"></div></div>
-          <div class="charge-label" id="p2ChargeText">底座待機 (1)</div>
+          <div class="charge-label" id="p2ChargeText">底座待機</div>
         </div>
       </div>
     </div>
@@ -470,14 +470,19 @@
     p2Ready: false,
     p1LiftStart: 0,
     p2LiftStart: 0,
-    p1Charged: false,  // P1 拿起充能滿 2 秒旗標
-    p2Charged: false,  // P2 拿起充能滿 2 秒旗標
+    p1Charged: false,
+    p2Charged: false,
+    // UART 原始光敏值與開賽自動鎖定之底座基準值
+    rawL1: 0,
+    rawL2: 0,
+    baseL1: 0,
+    baseL2: 0,
     // 3D 賽道進度與動態物理參數 (0.0 ~ 5.0 格)
     p1Dist: 0,
     p2Dist: 0,
-    p1BoostTimer: 0,   // 氮氣噴射剩餘時間
+    p1BoostTimer: 0,
     p2BoostTimer: 0,
-    p1Tilt: 0,         // 車身俯仰/側傾動畫
+    p1Tilt: 0,
     p2Tilt: 0,
     roadScroll: 0,
     shake: 0,
@@ -569,7 +574,6 @@
   let prevP1 = 0, prevP2 = 0, prevR1 = false, prevR2 = false, prevGS = 0;
 
   function updateHUD(now) {
-    // 計算 2 秒充能條（拿起時充能、放回底座時推進）
     let p1Pct = 0, p2Pct = 0;
     if (state.gameState === 1) {
       if (state.p1Lifted) {
@@ -620,14 +624,22 @@
     bar1.classList.toggle('full', state.p1Ready);
     const txt1 = document.getElementById('p1ChargeText');
     txt1.classList.toggle('ready', state.p1Ready);
-    txt1.textContent = state.p1Ready ? '⚡ 充能完成！放回衝刺' : (state.p1Lifted ? '飲水充能中...' : '底座待機 (1)');
+    if (state.gameState === 1) {
+      txt1.textContent = state.p1Ready ? '⚡ 充能完成！放回衝刺' : (state.p1Lifted ? '飲水充能中...' : (state.mode === 'UART' ? `底座待機 (L1:${state.rawL1})` : '底座待機'));
+    } else {
+      txt1.textContent = state.mode === 'UART' ? `即時感測 (L1:${state.rawL1})` : '底座待機';
+    }
 
     const bar2 = document.getElementById('p2ChargeBar');
     bar2.style.width = p2Pct + '%';
     bar2.classList.toggle('full', state.p2Ready);
     const txt2 = document.getElementById('p2ChargeText');
     txt2.classList.toggle('ready', state.p2Ready);
-    txt2.textContent = state.p2Ready ? '⚡ 充能完成！放回衝刺' : (state.p2Lifted ? '飲水充能中...' : '底座待機 (1)');
+    if (state.gameState === 1) {
+      txt2.textContent = state.p2Ready ? '⚡ 充能完成！放回衝刺' : (state.p2Lifted ? '飲水充能中...' : (state.mode === 'UART' ? `底座待機 (L2:${state.rawL2})` : '底座待機'));
+    } else {
+      txt2.textContent = state.mode === 'UART' ? `即時感測 (L2:${state.rawL2})` : '底座待機';
+    }
 
     // 5 格能量塊
     document.querySelectorAll('#p1Cells .cell').forEach((el, idx) => {
@@ -684,43 +696,27 @@
     }
   }
 
-  // === 單機控制與鍵盤事件 ===
-  let simInterval = null;
+  // === 開賽、重置與結算控制（統一無死鎖架構） ===
+  let matchInterval = null;
 
   async function startMatch() {
-    // ===== EGO1 硬體模式 =====
+    if (state.gameState === 1) return;
+
     if (state.mode === 'UART') {
       if (!writer) {
-        document.getElementById('eventTicker').textContent =
-          '錯誤：尚未連接 EGO1，請先按「連接 EGO1」';
+        document.getElementById('eventTicker').textContent = '錯誤：尚未連接 EGO1，請先按「連接 EGO1」';
         return;
       }
-
-      // 反轉後邏輯：L1/L2 = 0 代表水壺已拿起；1 代表水壺在底座。
+      // 自動鎖定開賽當下的 L1/L2 為「在底座」基準值（無論 0 或 1 皆可立即開賽）
+      state.baseL1 = state.rawL1;
+      state.baseL2 = state.rawL2;
+      try { await sendUart('S'); } catch (e) {}
+    } else {
       if (state.p1Lifted || state.p2Lifted) {
-        document.getElementById('eventTicker').textContent =
-          '無法開始：請先讓 P1、P2 兩個水壺都放回底座狀態 (L1=1, L2=1)';
+        document.getElementById('eventTicker').textContent = '⚠ 警告：請先放開鍵盤 A / L 再開始！';
         sfxFakeWarning();
         return;
       }
-
-      try {
-        await sendUart('S');
-        document.getElementById('eventTicker').textContent =
-          'START 指令已送出 // 等待 FPGA 回傳 READY 狀態...';
-      } catch (error) {
-        console.error('UART START 傳送失敗：', error);
-        document.getElementById('eventTicker').textContent =
-          'UART 傳送失敗，請確認 EGO1 連線與序列埠';
-      }
-      return;
-    }
-
-    // ===== 單機模擬模式 =====
-    if (state.p1Lifted || state.p2Lifted) {
-      document.getElementById('eventTicker').textContent = '⚠ 警告：請先將雙方水壺放回底座再開始！';
-      sfxFakeWarning();
-      return;
     }
 
     state.gameState = 1;
@@ -730,38 +726,36 @@
     state.p1Dist = 0;
     state.p2Dist = 0;
     state.winner = 0;
+    state.p1Lifted = false;
+    state.p2Lifted = false;
+    state.p1Ready = false;
+    state.p2Ready = false;
     state.p1Charged = false;
     state.p2Charged = false;
     prevP1 = 0;
     prevP2 = 0;
-    document.getElementById('eventTicker').textContent = 'GO! 拿起水壺飲水滿 2 秒放回觸發氮氣加速！';
+
+    document.getElementById('eventTicker').textContent = state.mode === 'UART'
+      ? `GO! 已鎖定底座基準 (L1=${state.baseL1}, L2=${state.baseL2})，拿起滿 2 秒放回衝刺！`
+      : 'GO! 按住 A / L 滿 2 秒放開觸發氮氣加速！';
     playSound(520, 'square', 0.25, 0.1, 880);
 
-    clearInterval(simInterval);
-    simInterval = setInterval(() => {
+    clearInterval(matchInterval);
+    matchInterval = setInterval(() => {
       if (state.gameState !== 1) return;
       state.timeLeft--;
       if (state.timeLeft <= 0) {
         state.timeLeft = 0;
-        endSimMatch();
+        endMatch();
       }
     }, 1000);
   }
 
   async function resetMatch() {
-    if (state.mode === 'UART') {
-      try {
-        await sendUart('R');
-        document.getElementById('eventTicker').textContent =
-          'RESET 指令已送出 // 等待 FPGA 回到待機狀態...';
-      } catch (error) {
-        console.error('UART RESET 傳送失敗：', error);
-        document.getElementById('eventTicker').textContent =
-          '重置失敗：請確認 EGO1 UART 連線';
-      }
-      return;
+    if (state.mode === 'UART' && writer) {
+      try { await sendUart('R'); } catch (e) {}
     }
-    clearInterval(simInterval);
+    clearInterval(matchInterval);
     state.gameState = 0;
     state.timeLeft = 30;
     state.p1Score = 0;
@@ -769,6 +763,8 @@
     state.p1Dist = 0;
     state.p2Dist = 0;
     state.winner = 0;
+    state.p1Lifted = false;
+    state.p2Lifted = false;
     state.p1Ready = false;
     state.p2Ready = false;
     state.p1Charged = false;
@@ -778,8 +774,8 @@
     document.getElementById('eventTicker').textContent = 'SYSTEM READY // 雙壺放上底座即可開賽';
   }
 
-  function endSimMatch() {
-    clearInterval(simInterval);
+  function endMatch() {
+    clearInterval(matchInterval);
     state.gameState = 2;
     if (state.p1Score > state.p2Score) state.winner = 1;
     else if (state.p2Score > state.p1Score) state.winner = 2;
@@ -814,7 +810,7 @@
       if (state.gameState === 1) {
         if (held >= 2000 && state.p1Score < 5) {
           state.p1Score++;
-          if (state.p1Score >= 5) endSimMatch();
+          if (state.p1Score >= 5) endMatch();
         } else if (held < 2000) {
           sfxFakeWarning();
           document.getElementById('eventTicker').textContent = '⛔ P1 離座未滿 2 秒！判定假動作無效';
@@ -829,7 +825,7 @@
       if (state.gameState === 1) {
         if (held >= 2000 && state.p2Score < 5) {
           state.p2Score++;
-          if (state.p2Score >= 5) endSimMatch();
+          if (state.p2Score >= 5) endMatch();
         } else if (held < 2000) {
           sfxFakeWarning();
           document.getElementById('eventTicker').textContent = '⛔ P2 離座未滿 2 秒！判定假動作無效';
@@ -863,7 +859,7 @@
       port = await navigator.serial.requestPort();
       await port.open({ baudRate: 115200 });
 
-      clearInterval(simInterval);
+      clearInterval(matchInterval);
       state.mode = 'UART';
 
       const st = document.getElementById('serialStatus');
@@ -871,7 +867,7 @@
       st.classList.add('connected');
       document.getElementById('btnConnect').textContent = '已連線 EGO1';
       document.getElementById('uartDebug').textContent = 'UART: 已建立連線，等待 FPGA 資料...';
-      document.getElementById('eventTicker').textContent = 'UART 已連線 // 等待 FPGA 回傳感測器狀態';
+      document.getElementById('eventTicker').textContent = 'UART 已連線 // 雙壺放上底座後按「啟動引擎」自動校準開賽';
 
       writer = port.writable.getWriter();
 
@@ -897,92 +893,60 @@
 
           document.getElementById('uartDebug').textContent = 'UART RX: ' + line;
 
-          // FPGA 回傳格式：S:0,T:30,P1:0,P2:0,W:0,R1:0,R2:0,L1:0,L2:0
+          // 解析 FPGA 狀態封包中的 L1、L2 光敏訊號
           const map = {};
           line.split(',').forEach(item => {
             const pair = item.split(':');
             if (pair.length !== 2) return;
             const key = pair[0].trim();
-            const value = Number.parseInt(pair[1].trim(), 10);
-            if (key && Number.isFinite(value)) map[key] = value;
+            const val = Number.parseInt(pair[1].trim(), 10);
+            if (key && Number.isFinite(val)) map[key] = val;
           });
 
-          const prevGameState = state.gameState;
-
-          if (map.S !== undefined) {
-            // 回到待機或重新開賽時清空分數與充能狀態
-            if ((map.S === 0 && prevGameState !== 0) || (map.S === 1 && prevGameState !== 1)) {
-              state.p1Score = 0;
-              state.p2Score = 0;
-              state.p1Dist = 0;
-              state.p2Dist = 0;
-              state.p1Charged = false;
-              state.p2Charged = false;
-              prevP1 = 0;
-              prevP2 = 0;
-            }
-            if (map.S !== prevGameState) {
-              const ticker = document.getElementById('eventTicker');
-              if (map.S === 0) {
-                ticker.textContent = 'FPGA 待機中 // 請確認 P1、P2 水壺均已放回底座';
-              } else if (map.S === 1) {
-                ticker.textContent = 'READY / GO // FPGA 已啟動比賽！';
-              } else if (map.S === 2) {
-                ticker.textContent = 'RACE FINISHED // FPGA 回報比賽結束';
-              }
-            }
-            state.gameState = map.S;
-          }
-
-          if (map.T !== undefined) state.timeLeft = map.T;
-
-          // P1（已反轉）：L1=0 拿起開始充能；L1=1 放回底座且滿 2 秒才移動一格
           if (map.L1 !== undefined) {
-            const newL1 = map.L1 === 0;
-            if (newL1 && !state.p1Lifted) {
-              state.p1LiftStart = performance.now();
-              state.p1Charged = false;
-            } else if (!newL1 && state.p1Lifted && prevGameState === 1 && map.S !== 0) {
-              const heldMs = performance.now() - state.p1LiftStart;
-              if (state.p1Charged || heldMs >= 2000) {
-                if (state.p1Score < 5) state.p1Score++;
-              } else {
-                sfxFakeWarning();
-                document.getElementById('eventTicker').textContent = '⛔ P1 離座未滿 2 秒！判定假動作無效';
+            state.rawL1 = map.L1;
+            if (state.gameState === 1) {
+              const newL1 = (map.L1 !== state.baseL1);
+              if (newL1 && !state.p1Lifted) {
+                state.p1LiftStart = performance.now();
+                state.p1Charged = false;
+              } else if (!newL1 && state.p1Lifted) {
+                const heldMs = performance.now() - state.p1LiftStart;
+                if (state.p1Charged || heldMs >= 2000) {
+                  if (state.p1Score < 5) state.p1Score++;
+                  if (state.p1Score >= 5) endMatch();
+                } else {
+                  sfxFakeWarning();
+                  document.getElementById('eventTicker').textContent = '⛔ P1 離座未滿 2 秒！判定假動作無效';
+                }
+                state.p1Charged = false;
+                state.p1Ready = false;
               }
-              state.p1Charged = false;
-              state.p1Ready = false;
+              state.p1Lifted = newL1;
             }
-            state.p1Lifted = newL1;
           }
 
-          // P2（已反轉）：L2=0 拿起開始充能；L2=1 放回底座且滿 2 秒才移動一格
           if (map.L2 !== undefined) {
-            const newL2 = map.L2 === 0;
-            if (newL2 && !state.p2Lifted) {
-              state.p2LiftStart = performance.now();
-              state.p2Charged = false;
-            } else if (!newL2 && state.p2Lifted && prevGameState === 1 && map.S !== 0) {
-              const heldMs = performance.now() - state.p2LiftStart;
-              if (state.p2Charged || heldMs >= 2000) {
-                if (state.p2Score < 5) state.p2Score++;
-              } else {
-                sfxFakeWarning();
-                document.getElementById('eventTicker').textContent = '⛔ P2 離座未滿 2 秒！判定假動作無效';
+            state.rawL2 = map.L2;
+            if (state.gameState === 1) {
+              const newL2 = (map.L2 !== state.baseL2);
+              if (newL2 && !state.p2Lifted) {
+                state.p2LiftStart = performance.now();
+                state.p2Charged = false;
+              } else if (!newL2 && state.p2Lifted) {
+                const heldMs = performance.now() - state.p2LiftStart;
+                if (state.p2Charged || heldMs >= 2000) {
+                  if (state.p2Score < 5) state.p2Score++;
+                  if (state.p2Score >= 5) endMatch();
+                } else {
+                  sfxFakeWarning();
+                  document.getElementById('eventTicker').textContent = '⛔ P2 離座未滿 2 秒！判定假動作無效';
+                }
+                state.p2Charged = false;
+                state.p2Ready = false;
               }
-              state.p2Charged = false;
-              state.p2Ready = false;
+              state.p2Lifted = newL2;
             }
-            state.p2Lifted = newL2;
-          }
-
-          // 比賽結束時依目前計分判定勝者，確保畫面與分數一致
-          if (state.gameState === 2) {
-            if (state.p1Score > state.p2Score) state.winner = 1;
-            else if (state.p2Score > state.p1Score) state.winner = 2;
-            else state.winner = 3;
-          } else if (map.W !== undefined) {
-            state.winner = map.W;
           }
         }
       }
@@ -1006,7 +970,6 @@
   // === 3D 透視賽博龐克夜城渲染引擎 (Pseudo-3D Perspective + 立體多面體超跑) ===
   // =========================================================================
 
-  // 預先生成夜城天際線大樓
   const buildings = [];
   for (let i = 0; i < 36; i++) {
     buildings.push({
@@ -1018,14 +981,13 @@
     });
   }
 
-  // 繪製 3D 立體斜後方視角賽博龐克超跑
   function draw3DCyberCar(cx, cy, scale, primary, secondary, isBoosting, isReady, tiltAngle) {
     ctx.save();
     ctx.translate(cx, cy);
     ctx.scale(scale, scale);
     ctx.rotate(tiltAngle);
 
-    // 1. 車底地面霓虹投影 (Underglow Shadow)
+    // 1. 車底地面霓虹投影
     const glowGrad = ctx.createRadialGradient(0, 26, 8, 0, 26, 95);
     glowGrad.addColorStop(0, isBoosting ? '#FCEE09' : primary);
     glowGrad.addColorStop(1, 'transparent');
@@ -1034,9 +996,8 @@
     ctx.ellipse(0, 28, 92, 22, 0, 0, Math.PI * 2);
     ctx.fill();
 
-    // 2. 寬體後輪 (3D 立體圓柱感)
+    // 2. 寬體後輪
     [-56, 56].forEach(wx => {
-      // 輪胎厚胎壁
       ctx.fillStyle = '#0c0c14';
       ctx.beginPath();
       ctx.roundRect(wx - 15, 2, 30, 32, 6);
@@ -1045,7 +1006,6 @@
       ctx.lineWidth = 2;
       ctx.stroke();
 
-      // 輪圈發光邊條
       ctx.strokeStyle = secondary;
       ctx.lineWidth = 2.5;
       ctx.beginPath();
@@ -1054,7 +1014,7 @@
       ctx.stroke();
     });
 
-    // 3. 車身下半部擴散器與保險桿 (3D 暗面立體陰影)
+    // 3. 車身下半部擴散器與保險桿
     ctx.fillStyle = '#120b24';
     ctx.beginPath();
     ctx.moveTo(-64, 18);
@@ -1064,8 +1024,7 @@
     ctx.closePath();
     ctx.fill();
 
-    // 4. 主車體楔形裝甲 (多面體明暗分層)
-    // 側面暗部
+    // 4. 主車體楔形裝甲
     ctx.fillStyle = primary;
     ctx.beginPath();
     ctx.moveTo(-68, 16);
@@ -1075,7 +1034,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // 車頂與引擎蓋亮面 (3D 頂面受光)
     const topGrad = ctx.createLinearGradient(0, -34, 0, -6);
     topGrad.addColorStop(0, '#ffffff');
     topGrad.addColorStop(0.25, primary);
@@ -1089,7 +1047,7 @@
     ctx.closePath();
     ctx.fill();
 
-    // 5. 賽博龐克斜切後擋風玻璃 / 散熱百葉窗
+    // 5. 後擋風玻璃與百葉窗
     ctx.fillStyle = '#070410';
     ctx.beginPath();
     ctx.moveTo(-30, -27);
@@ -1099,7 +1057,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // 玻璃霓虹反光條
     ctx.strokeStyle = secondary;
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1109,7 +1066,7 @@
     ctx.lineTo(30, -16);
     ctx.stroke();
 
-    // 6. 懸浮式高聳賽博尾翼 (3D 雙支柱 + 翼面)
+    // 6. 懸浮式高聳賽博尾翼
     ctx.fillStyle = '#18102c';
     ctx.fillRect(-38, -42, 6, 16);
     ctx.fillRect(32, -42, 6, 16);
@@ -1126,7 +1083,7 @@
     ctx.fill();
     ctx.shadowBlur = 0;
 
-    // 7. 貫穿式貫通 LED 尾燈組
+    // 7. 貫穿式 LED 尾燈組
     ctx.shadowBlur = 18;
     ctx.shadowColor = '#FF003C';
     ctx.fillStyle = '#FF003C';
@@ -1135,7 +1092,7 @@
     ctx.fillRect(-46, -1, 92, 2);
     ctx.shadowBlur = 0;
 
-    // 8. 雙出氮氣噴射排氣管 + 動態藍黃尾焰
+    // 8. 雙出氮氣排氣管與尾焰
     [-28, 28].forEach(ex => {
       ctx.fillStyle = '#222';
       ctx.beginPath();
@@ -1176,7 +1133,6 @@
 
     updateHUD(now);
 
-    // 物理推進與動畫衰減
     state.p1Dist += (state.p1Score - state.p1Dist) * 5.5 * dt;
     state.p2Dist += (state.p2Score - state.p2Dist) * 5.5 * dt;
     if (state.p1BoostTimer > 0) state.p1BoostTimer = Math.max(0, state.p1BoostTimer - dt);
@@ -1188,7 +1144,7 @@
 
     const W = canvas.width;
     const H = canvas.height;
-    const horizonY = H * 0.40; // 地平線高度
+    const horizonY = H * 0.40;
 
     ctx.save();
     if (state.shake > 0.5) {
@@ -1203,7 +1159,7 @@
     ctx.fillStyle = skyGrad;
     ctx.fillRect(0, 0, W, horizonY);
 
-    // 2. 賽博龐克巨型全息夕陽 / 數據圓環
+    // 2. 全息夕陽
     const sunX = W * 0.5;
     const sunY = horizonY * 0.82;
     const sunR = Math.min(W, H) * 0.19;
@@ -1216,13 +1172,12 @@
     ctx.arc(sunX, sunY, sunR, Math.PI, 0);
     ctx.fill();
 
-    // 夕陽橫切條紋
     ctx.fillStyle = '#190836';
     for (let sy = sunY - sunR * 0.45; sy < sunY; sy += 9) {
       ctx.fillRect(sunX - sunR, sy, sunR * 2, 3);
     }
 
-    // 3. 夜城遠景摩天大樓剪影與霓虹看板
+    // 3. 夜城大樓剪影
     buildings.forEach(b => {
       const bx = b.xNorm * W;
       const bw = b.w * W;
@@ -1239,7 +1194,7 @@
       }
     });
 
-    // 4. 3D 透視高速公路路面
+    // 4. 3D 透視路面
     const roadTopW = W * 0.14;
     const roadBotW = W * 0.92;
     const roadGrad = ctx.createLinearGradient(0, horizonY, 0, H);
@@ -1254,7 +1209,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // 透視路面橫向網格線 (模擬高速前進)
     const numStrips = 18;
     for (let i = 0; i < numStrips; i++) {
       const p1 = Math.pow((i + (state.roadScroll / 120)) / numStrips, 2.2);
@@ -1269,7 +1223,6 @@
       ctx.stroke();
     }
 
-    // 賽道左右霓虹護欄光束
     ctx.shadowBlur = 15;
     ctx.shadowColor = '#00F0FF';
     ctx.strokeStyle = '#00F0FF';
@@ -1281,7 +1234,6 @@
     ctx.lineTo(W * 0.5 + roadBotW * 0.5, H);
     ctx.stroke();
 
-    // 中央雙黃/洋紅分隔線
     ctx.shadowColor = '#FCEE09';
     ctx.strokeStyle = '#FCEE09';
     ctx.lineWidth = 3;
@@ -1294,15 +1246,14 @@
     ctx.setLineDash([]);
     ctx.shadowBlur = 0;
 
-    // 5. 繪製 5 格賽道進度全息拱門/地面標線
+    // 5. 5 格賽道標線與終點線
     for (let step = 1; step <= 5; step++) {
-      const t = step / 5; // 1=近處起點前第一格, 5=地平線前終點線
+      const t = step / 5;
       const depth = 0.84 - t * 0.62;
       const y = horizonY + depth * (H - horizonY);
       const halfW = (roadTopW * 0.5) + depth * ((roadBotW - roadTopW) * 0.5);
 
       if (step === 5) {
-        // 終點線黑白黃棋盤格
         const cols = 16;
         const cw = (halfW * 2) / cols;
         for (let c = 0; c < cols; c++) {
@@ -1322,7 +1273,7 @@
       }
     }
 
-    // 6. 計算兩台 3D 賽車的透視座標與縮放比
+    // 6. 3D 雙車繪製
     const p1Progress = Math.min(5, state.p1Dist) / 5;
     const p1Depth = 0.84 - p1Progress * 0.62;
     const p1Y = horizonY + p1Depth * (H - horizonY);
@@ -1337,7 +1288,6 @@
     const p2X = W * 0.5 + p2HalfRoad * 0.46;
     const p2Scale = 0.58 + p2Depth * 0.72;
 
-    // 遠車先畫、近車後畫（正確 3D 遮擋順序）
     const cars = [
       { id: 1, x: p1X, y: p1Y, scale: p1Scale, c1: '#FF003C', c2: '#00F0FF', boost: state.p1BoostTimer > 0, ready: state.p1Ready, tilt: Math.sin(now * 0.015) * 0.015 },
       { id: 2, x: p2X, y: p2Y, scale: p2Scale, c1: '#00F0FF', c2: '#FCEE09', boost: state.p2BoostTimer > 0, ready: state.p2Ready, tilt: Math.cos(now * 0.015) * 0.015 }
@@ -1347,7 +1297,7 @@
       draw3DCyberCar(c.x, c.y, c.scale, c.c1, c.c2, c.boost, c.ready, c.tilt);
     });
 
-    // 7. 氮氣噴射時的螢幕邊緣速度線
+    // 7. 氮氣速度線
     if (state.p1BoostTimer > 0 || state.p2BoostTimer > 0) {
       ctx.strokeStyle = 'rgba(0, 240, 255, 0.45)';
       ctx.lineWidth = 2;
@@ -1363,7 +1313,7 @@
       });
     }
 
-    // 8. 浮動得分文字特效
+    // 8. 浮動得分文字
     for (let i = state.popups.length - 1; i >= 0; i--) {
       const p = state.popups[i];
       p.y -= 45 * dt;
