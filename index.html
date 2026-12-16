@@ -472,7 +472,7 @@
     p2LiftStart: 0,
     p1Charged: false,
     p2Charged: false,
-    // UART 原始光敏值與開賽自動鎖定之底座基準值
+    // UART 原始光敏值與開賽自動鎖定之底座遮光基準值
     rawL1: 0,
     rawL2: 0,
     baseL1: 0,
@@ -707,7 +707,7 @@
         document.getElementById('eventTicker').textContent = '錯誤：尚未連接 EGO1，請先按「連接 EGO1」';
         return;
       }
-      // 自動鎖定開賽當下的 L1/L2 為「在底座」基準值（無論 0 或 1 皆可立即開賽）
+      // 開賽前請先讓雙壺遮住光敏電阻，按下開賽當下自動鎖定為底座基準值
       state.baseL1 = state.rawL1;
       state.baseL2 = state.rawL2;
       try { await sendUart('S'); } catch (e) {}
@@ -736,7 +736,7 @@
     prevP2 = 0;
 
     document.getElementById('eventTicker').textContent = state.mode === 'UART'
-      ? `GO! 已鎖定底座基準 (L1=${state.baseL1}, L2=${state.baseL2})，拿起滿 2 秒放回衝刺！`
+      ? `GO! 已鎖定底座遮光基準 (L1=${state.baseL1}, L2=${state.baseL2})，拿起滿 2 秒放回衝刺！`
       : 'GO! 按住 A / L 滿 2 秒放開觸發氮氣加速！';
     playSound(520, 'square', 0.25, 0.1, 880);
 
@@ -771,7 +771,7 @@
     state.p2Charged = false;
     prevP1 = 0;
     prevP2 = 0;
-    document.getElementById('eventTicker').textContent = 'SYSTEM READY // 雙壺放上底座即可開賽';
+    document.getElementById('eventTicker').textContent = 'SYSTEM READY // 雙壺放上底座遮光即可開賽';
   }
 
   function endMatch() {
@@ -867,7 +867,7 @@
       st.classList.add('connected');
       document.getElementById('btnConnect').textContent = '已連線 EGO1';
       document.getElementById('uartDebug').textContent = 'UART: 已建立連線，等待 FPGA 資料...';
-      document.getElementById('eventTicker').textContent = 'UART 已連線 // 雙壺放上底座後按「啟動引擎」自動校準開賽';
+      document.getElementById('eventTicker').textContent = 'UART 已連線 // 雙壺遮住光敏電阻後按「啟動引擎」開始';
 
       writer = port.writable.getWriter();
 
@@ -893,7 +893,6 @@
 
           document.getElementById('uartDebug').textContent = 'UART RX: ' + line;
 
-          // 解析 FPGA 狀態封包中的 L1、L2 光敏訊號
           const map = {};
           line.split(',').forEach(item => {
             const pair = item.split(':');
